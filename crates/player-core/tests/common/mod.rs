@@ -106,6 +106,12 @@ pub struct Seen {
     /// The `Range` header as sent, so a test can assert on what was actually
     /// asked for rather than on how much came back.
     pub range: Option<String>,
+    /// The method, `Authorization` header and body (Phase 4 M4): the listening
+    /// services authenticate in a header and submit in a POST body, which is
+    /// where their mistakes would be.
+    pub method: String,
+    pub authorization: Option<String>,
+    pub body: Vec<u8>,
 }
 
 impl Seen {
@@ -210,6 +216,14 @@ impl FakeServer {
             .insert(format!("/rest/{endpoint}"), reply);
     }
 
+    /// What to answer for an exact path, for services that are not Subsonic.
+    pub fn on_path(&self, path: &str, reply: Reply) {
+        self.replies
+            .lock()
+            .expect("the reply table is not poisoned")
+            .insert(path.to_string(), reply);
+    }
+
     /// Every request served so far, in order.
     pub fn seen(&self) -> Vec<Seen> {
         self.seen
@@ -286,6 +300,8 @@ fn serve_one(
     // some clients wait on the write side -- and `Range` is kept, since serving
     // it is the whole point of `Reply::Ranged`.
     let mut range: Option<String> = None;
+    let mut authorization: Option<String> = None;
+    let mut content_length = 0usize;
     loop {
         let mut line = String::new();
         match reader.read_line(&mut line) {
@@ -293,8 +309,13 @@ fn serve_one(
             Ok(_) if line == "\r\n" || line == "\n" => break,
             Ok(_) => {
                 if let Some((name, value)) = line.split_once(':') {
-                    if name.trim().eq_ignore_ascii_case("range") {
+                    let name = name.trim();
+                    if name.eq_ignore_ascii_case("range") {
                         range = Some(value.trim().to_string());
+                    } else if name.eq_ignore_ascii_case("authorization") {
+                        authorization = Some(value.trim().to_string());
+                    } else if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap_or(0);
                     }
                 }
                 continue;
@@ -302,6 +323,15 @@ fn serve_one(
             Err(_) => return false,
         }
     }
+    let mut body = vec![0u8; content_length];
+    if content_length > 0 && reader.read_exact(&mut body).is_err() {
+        return false;
+    }
+    let method = request_line
+        .split_whitespace()
+        .next()
+        .unwrap_or("GET")
+        .to_string();
 
     let target = request_line.split_whitespace().nth(1).unwrap_or("/");
     let (path, params) = match target.split_once('?') {
@@ -317,6 +347,9 @@ fn serve_one(
             query,
             params: params.clone(),
             range: range.clone(),
+            method,
+            authorization,
+            body,
         });
     }
 

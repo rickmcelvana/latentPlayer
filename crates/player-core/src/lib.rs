@@ -12,6 +12,7 @@ pub mod error;
 /// paths, so the two shells cannot share a scanner (M7 decision 3).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod library;
+pub mod listens;
 pub mod loudness;
 pub mod onset;
 pub mod phase;

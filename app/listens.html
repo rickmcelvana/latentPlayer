@@ -1,0 +1,30 @@
+<!doctype html>
+<!--
+  Dev-only harness for Phase 4 M4a (scrobbling to ListenBrainz) on the web shell.
+  Served at /listens.html by `npm run dev`; not in vite's build inputs, so it never
+  ships. The native counterpart is `cargo test -p player-core --test
+  listenbrainz_http` and the unit tests in crates/player-core/src/listens/.
+
+  Talks to a fake ListenBrainz inside the page (fetch is replaced while it runs)
+  and to an IndexedDB database of its own, so it sends nothing anywhere and never
+  touches a real token stored on this origin.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>listens smoke</title>
+    <style>
+      body { background: #14161a; color: #dfe3ea; font: 13px/1.6 ui-monospace, monospace; padding: 24px; }
+      button { font: inherit; padding: 6px 10px; background: #1d2027; color: inherit; border: 1px solid #333842; border-radius: 4px; }
+      pre { white-space: pre-wrap; }
+      .note { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <p>Holds the web shell's scrobbling to player-core's rule, against a fake ListenBrainz.</p>
+    <p class="note">Sends nothing over the network. Takes a few seconds.</p>
+    <button id="run">Run</button>
+    <pre id="out"></pre>
+    <script type="module" src="/src/listensSmoke.ts"></script>
+  </body>
+</html>

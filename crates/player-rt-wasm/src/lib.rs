@@ -1522,3 +1522,155 @@ pub fn measure_replay_gain(bytes: Vec<u8>, extension_hint: Option<String>) -> Ve
         Err(_) => vec![3.0, f32::NAN, f32::NAN],
     }
 }
+
+/// The listening services' state for the web shell (Phase 4 M4): the tracker
+/// that decides when a play counts and the queue every play goes into first --
+/// the same two `player_core` pieces the desktop's `listens.rs` holds, so the
+/// shells cannot disagree about what was played. The worker-free half: no
+/// network here, `listensWeb.ts` sends what this builds.
+#[wasm_bindgen]
+pub struct WasmListens {
+    tracker: player_core::subsonic::ScrobbleTracker,
+    queue: player_core::listens::ListenQueue,
+}
+
+#[wasm_bindgen]
+impl WasmListens {
+    /// Starts from a queue saved by `queue_json`, or an empty one.
+    #[wasm_bindgen(constructor)]
+    pub fn new(queue_json: Option<String>) -> WasmListens {
+        WasmListens {
+            tracker: player_core::subsonic::ScrobbleTracker::new(),
+            queue: queue_json
+                .map(|json| player_core::listens::ListenQueue::from_json(&json))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// One second of playback of a local file. Answers with what to do:
+    /// `"nowPlaying:<body>"` (send that body, best effort) and `"queued"` (a
+    /// play went into the queue; save it and flush). A track without an artist
+    /// and a title earns nothing (decision 31).
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick(
+        &mut self,
+        key: Option<String>,
+        artist: Option<String>,
+        title: Option<String>,
+        album: Option<String>,
+        position_seconds: f64,
+        duration_seconds: f64,
+        playing: bool,
+        now_ms: f64,
+    ) -> Vec<String> {
+        use player_core::listens::listenbrainz::{submit_body, ListenType};
+        use player_core::listens::Listen;
+        use player_core::subsonic::ScrobbleAction;
+        let now_ms = now_ms.max(0.0) as u64;
+        let actions = self.tracker.observe(
+            key.as_deref(),
+            position_seconds,
+            duration_seconds,
+            playing,
+            now_ms,
+        );
+        let mut out = Vec::new();
+        for action in actions {
+            let started_ms = match action {
+                ScrobbleAction::NowPlaying { .. } => now_ms,
+                ScrobbleAction::Submit { time_ms, .. } => time_ms,
+            };
+            let Some(listen) = Listen::new(
+                artist.as_deref(),
+                title.as_deref(),
+                album.as_deref(),
+                duration_seconds,
+                started_ms / 1000,
+            ) else {
+                continue;
+            };
+            match action {
+                ScrobbleAction::NowPlaying { .. } => out.push(format!(
+                    "nowPlaying:{}",
+                    submit_body(ListenType::PlayingNow, &[listen])
+                )),
+                ScrobbleAction::Submit { .. } => {
+                    self.queue.push(listen);
+                    out.push("queued".to_string());
+                }
+            }
+        }
+        out
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn pending(&self) -> u32 {
+        self.queue.len() as u32
+    }
+
+    /// The queue, for IndexedDB.
+    pub fn queue_json(&self) -> String {
+        self.queue.to_json()
+    }
+
+    /// The body for the oldest batch, or `None` when nothing is waiting. Its
+    /// size is `batch_len`; pass that to `sent` once the service accepts it.
+    pub fn next_batch_body(&self) -> Option<String> {
+        use player_core::listens::listenbrainz::{submit_body, ListenType, BATCH};
+        let batch = self.queue.batch(BATCH);
+        (!batch.is_empty()).then(|| submit_body(ListenType::Plays, batch))
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn batch_len(&self) -> u32 {
+        self.queue
+            .batch(player_core::listens::listenbrainz::BATCH)
+            .len() as u32
+    }
+
+    /// Forgets the oldest `n` plays, once sent.
+    pub fn sent(&mut self, n: u32) {
+        self.queue.remove(n as usize);
+    }
+}
+
+#[wasm_bindgen]
+pub fn listenbrainz_submit_url() -> String {
+    use player_core::listens::listenbrainz::{API_ROOT, SUBMIT_PATH};
+    format!("{API_ROOT}{SUBMIT_PATH}")
+}
+
+#[wasm_bindgen]
+pub fn listenbrainz_validate_url() -> String {
+    use player_core::listens::listenbrainz::{API_ROOT, VALIDATE_PATH};
+    format!("{API_ROOT}{VALIDATE_PATH}")
+}
+
+#[wasm_bindgen]
+pub fn listenbrainz_auth_header(token: &str) -> String {
+    player_core::listens::listenbrainz::auth_header(token)
+}
+
+/// Reads `validate-token`'s answer: the user's name, or an `Error` whose `name`
+/// is the failure's kind and whose `transient` says whether to try again.
+#[wasm_bindgen]
+pub fn listenbrainz_read_validate(status: u16, body: &str) -> Result<String, JsValue> {
+    player_core::listens::listenbrainz::parse_validate(status, body).map_err(listen_error)
+}
+
+/// Reads `submit-listens`' answer, failing as `listenbrainz_read_validate` does.
+#[wasm_bindgen]
+pub fn listenbrainz_read_submit(status: u16, body: &str) -> Result<(), JsValue> {
+    player_core::listens::listenbrainz::parse_submit(status, body).map_err(listen_error)
+}
+
+fn listen_error(error: player_core::listens::ListenError) -> JsValue {
+    let js = js_sys::Error::new(&error.to_string());
+    js.set_name(error.kind());
+    let _ = js_sys::Reflect::set(
+        &js,
+        &JsValue::from_str("transient"),
+        &JsValue::from_bool(error.is_transient()),
+    );
+    js.into()
+}

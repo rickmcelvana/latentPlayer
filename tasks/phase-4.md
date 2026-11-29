@@ -14,6 +14,8 @@ hits first rather than by what unlocks what.
   a measured fallback from `loudness.rs` for files that carry none.
 - **M3 -- Crossfade**, beside gapless rather than instead of it.
 - **M4 -- Scrobbling to Last.fm and ListenBrainz**, reusing `subsonic/scrobble.rs`'s rule.
+  *This milestone*, in two halves: M4a ListenBrainz and everything the services share,
+  M4b Last.fm.
 - **Later in the phase, unordered:** system tray and mini-player, tag editing with
   MusicBrainz lookup, synced (LRC) lyrics, smart playlists, reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
@@ -290,3 +292,69 @@ debug port: 3.990s with a 2s fade, 5.990s queued gapless, 5.980s off.
 
 What needed a person: listening to real music across a fade, and to an album's own tracks
 staying gapless with a fade set.
+
+## M4 decisions -- scrobbling to Last.fm and ListenBrainz
+
+26. **Local files scrobble directly; server tracks stay with the server** (user decision,
+    2026-11-29). Navidrome forwards its own plays to Last.fm and ListenBrainz when it is
+    set up to, so a client that also sent them would count every server track twice.
+    Phase 2's path for server tracks is untouched.
+27. **The same rule and the same tracker.** `ScrobbleTracker` already decides "half the
+    track or four minutes, never under thirty seconds, in time actually heard" for both
+    shells; a second instance drives the services, keyed per playlist entry. A crossfade
+    ends a play when its fade begins, which is when the track changes (decision 24).
+28. **The protocols live in `player-core::listens`, IO-free; the transport does not** --
+    ureq natively, `fetch` on the web, exactly as Subsonic is split (Phase 2 decision 2).
+    No endpoint, JSON shape or signature is written in TypeScript.
+29. **Every play is queued before it is sent.** The queue is persisted (the app data
+    directory natively, IndexedDB on the web), flushed after each new play, at launch, on
+    connecting, and every five minutes while anything is waiting, in batches of 100, and
+    capped at 2,000 with the oldest dropped. A play made offline, or while a service is
+    down, arrives later with its own start time rather than being lost. Only a refusal of
+    the credentials stops the flushing, and says so.
+30. **"Now playing" is best effort.** Sent once per play, never queued and never retried:
+    a stale now-playing is worse than none.
+31. **A play needs an artist and a title.** Both services require them. They come from the
+    library row's tags (`PlaylistTrack.meta`); a file with neither, or picked straight
+    from disk with no row, scrobbles nowhere.
+32. **Credentials are stored only once accepted**, in the OS credential store natively and
+    IndexedDB on the web, as Subsonic's are. ListenBrainz's is the listener's own user
+    token, checked with `validate-token` before it is kept.
+33. **Last.fm's application key is a build-time secret** (user decision, 2026-11-29): read
+    from the build environment, set from GitHub Actions secrets for releases, never in
+    the repository. A build without it simply does not offer Last.fm. Sign-in is the
+    desktop flow on both shells -- `auth.getToken`, the listener approves in a browser,
+    `auth.getSession` -- so neither shell needs a callback URL.
+
+## M4a -- ListenBrainz, done and user-confirmed (2026-11-29)
+
+The user's run against their own ListenBrainz account: it "works. Shows the 2 tracks I
+listened to."
+
+
+`player-core::listens` is the protocol: `Listen` (artist and title required, the play's
+start time), `ListenQueue` (ordered, deduplicated, capped, serialised whole),
+`ListenError` (`transport`/`credentials`/`http`/`malformed`, with `is_transient`), and
+`listenbrainz.rs` (the `playing_now`/`single`/`import` bodies, the `Token` header, and
+reading both endpoints' answers by status first). `listens/http.rs` is the native
+transport. The desktop's `src-tauri/src/listens.rs` holds a second `ScrobbleTracker`, the
+queue in `listens.json` beside the library and the token in the OS credential store,
+and flushes one batch at a time on a background thread. The web's `WasmListens` holds
+the same two pieces, and `listensWeb.ts` owns `fetch`, IndexedDB and the retry timer.
+`App.tsx` sends each second of a *local* track to `listenTick`, beside the server tick it
+already sent; "Listening history" sits under the server panel.
+
+Verified: 13 unit tests in `listens/`, **5/5 `cargo test -p player-core --test
+listenbrainz_http`** (the fake server now records the method, the `Authorization`
+header and the body, which is what M4b's form posts need too), and **11/11 at
+`/listens.html`** -- the 30-second threshold of a 60s track, the play's start time, a
+seek earning nothing, an untagged file earning nothing, the queue surviving a reload,
+and listensWeb.ts against a fake ListenBrainz in the page: the token in the header, a
+play made offline kept and sent later with its own start time, a refused token stopping
+the flush with the play kept. Against the **real** service, with a deliberately invalid
+token and nothing of the user's: the browser passes ListenBrainz's CORS preflight on both
+endpoints, both answers have exactly the shapes the parser reads, and the desktop's
+`listenbrainz_connect` comes back "Token invalid." with nothing stored or queued.
+
+What needed a person: a real ListenBrainz account -- connecting with its token, and a
+local track appearing in its history at the right time.

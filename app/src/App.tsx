@@ -25,6 +25,8 @@ import { Loudness } from "./Loudness";
 import { Musical } from "./Musical";
 import { VisualizerControls } from "./VisualizerControls";
 import { ServerPanel } from "./ServerPanel";
+import { ListensPanel } from "./ListensPanel";
+import { listenTick } from "./listens";
 import { resetScrobbler, serverScrobbleTick, type ServerState } from "./server";
 import { Spectrum } from "./Spectrum";
 import { DEFAULT_VISUALIZER_SIZE, attachWebCanvas, storedVisual, visualCatalog } from "./visualizer";
@@ -119,6 +121,7 @@ function App() {
   // position would tear its interval down and rebuild it every 100ms poll --
   // which is an interval that never fires.
   const scrobbleInput = useRef({
+    track: null as PlaylistTrack | null,
     id: null as string | null,
     position: 0,
     duration: 0,
@@ -207,6 +210,7 @@ function App() {
   useEffect(() => {
     const track = current === null ? null : tracks[current];
     scrobbleInput.current = {
+      track: track ?? null,
       id: track?.server?.id ?? null,
       position: state.position,
       duration: state.duration,
@@ -217,12 +221,15 @@ function App() {
   useEffect(() => {
     if (!loaded) return;
     const id = setInterval(() => {
-      const { id: trackId, position, duration, playing } = scrobbleInput.current;
+      const { track, id: trackId, position, duration, playing } = scrobbleInput.current;
       // Deliberately not awaited into anything the UI draws: a slow server must
       // not hold up the seek bar, and a scrobble that failed is not something to
       // put in front of someone mid-track. A local file passes a null id and
       // scrobbles nowhere -- direct Last.fm is Phase 4 (PLAN.md §7).
       void serverScrobbleTick(trackId, position, duration, playing).catch(() => {});
+      // A local file goes to the listening services instead (Phase 4 M4
+      // decision 26); a server track is passed as nothing playing there.
+      void listenTick(track, position, duration, playing).catch(() => {});
       // The OS's idea of the position, on the same second (Phase 4 M1 decision 5).
       setMediaPlayback(playing, position, duration);
     }, SCROBBLE_TICK_MS);
@@ -645,6 +652,10 @@ function App() {
               is one list, whatever a row plays. */}
           <section className="card">
             <ServerPanel onPlay={playTracks} onState={handleServerState} />
+          </section>
+
+          <section className="card">
+            <ListensPanel />
           </section>
         </div>
       </div>

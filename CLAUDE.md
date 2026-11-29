@@ -901,6 +901,12 @@ time because the native ring is ~170ms, equal power, the track changing when the
 begins, and never across a continuous album (`set_next_gapless`, `playlist.ts`'s
 `continuous`). `cargo run -p player-core --example crossfade_smoke` and `/crossfade.html`
 report 8/8 each, figure for figure.
+**M4a (ListenBrainz) is done and user-confirmed**: `player-core::listens` (the
+protocol, IO-free, plus a ureq transport), `src-tauri/src/listens.rs` and
+`listensWeb.ts` (a second `ScrobbleTracker`, a persisted queue, the token in the OS store
+or IndexedDB), local files only -- server tracks stay the server's. `cargo test -p
+player-core --test listenbrainz_http` 5/5, `/listens.html` 11/11 against a fake
+ListenBrainz in the page. M4b (Last.fm) needs the user's API account.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

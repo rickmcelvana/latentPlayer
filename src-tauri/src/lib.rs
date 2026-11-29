@@ -5,6 +5,7 @@
 //! window's raw handle. Proves the same Rust render code that will later
 //! target a browser canvas (`player-rt-wasm`) also runs natively.
 
+mod listens;
 mod measure;
 mod media;
 mod servers;
@@ -1342,6 +1343,10 @@ pub fn run() {
             servers::server_playlists,
             servers::server_mark,
             servers::server_scrobble_tick,
+            listens::listens_state,
+            listens::listenbrainz_connect,
+            listens::listenbrainz_disconnect,
+            listens::listen_tick,
             servers::server_state,
             servers::connect_server,
             servers::reconnect_server,
@@ -1422,6 +1427,12 @@ pub fn run() {
             // state because it outlives the connection it describes -- that is
             // the whole point: the connection is gone and this says why.
             app.manage(servers::SharedFailure::default());
+            // The listening services (Phase 4 M4): the queue from the last
+            // session and the stored token, checked and flushed off the main
+            // thread.
+            let listens = listens::SharedListens::new(listens::Listens::open(&data_dir));
+            listens::start(Arc::clone(&listens));
+            app.manage(listens);
             // Reconnecting at startup happens off the main thread: it is a
             // network round trip, and a server that is not there takes the
             // request timeout to say so -- which on this thread would be the
