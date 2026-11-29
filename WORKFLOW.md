@@ -45,6 +45,21 @@ cargo tauri dev                                    # desktop dev build (see gotc
   && node scripts/icons.mjs`, then `cargo tauri icon src-tauri/icons/app-icon.png` from the
   root, and delete the `android/` and `ios/` folders it also writes.
 
+## Reaching the desktop app's UI from automation
+
+The desktop webview is out of reach of the browser pane and of UI Automation, but not of
+the Chrome DevTools Protocol. WebView2 opens a debug port when launched with:
+
+```
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 cargo tauri dev
+```
+
+`http://127.0.0.1:9333/json` then lists the page, and a `Runtime.evaluate` over its
+WebSocket runs JavaScript in the real app -- clicking a library row, reading the DOM,
+calling `window.__TAURI_INTERNALS__.invoke`. Phase 4 M1 used it to start playback before
+reading Windows' media session with `scripts/smtc-probe.ps1`. Never ship with that variable
+set; it is a dev-machine tool.
+
 ## Reload the page after `npm run wasm`
 
 The dev server hot-reloads TypeScript; it does **not** reload the wasm module a

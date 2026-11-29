@@ -65,6 +65,21 @@ export interface PlaylistTrack {
   /// probe. Both shells need exactly this pair and nothing else, which is why
   /// there is no third adapter here: the difference is one source deep.
   server: { id: string; suffix: string } | null;
+  /// What the OS's media controls show for this track (Phase 4 M1), filled where a
+  /// track is made from a library row or a server track. A file picked straight
+  /// from disk has none, and shows its file name.
+  meta?: TrackMeta;
+}
+
+/// Where a track's cover art lives: a library row's cover id or a server's
+/// cover-art id. Each shell resolves it to a picture its own way.
+export type CoverRef = { kind: "library"; id: string } | { kind: "server"; id: string };
+
+export interface TrackMeta {
+  title: string;
+  artist: string | null;
+  album: string | null;
+  cover: CoverRef | null;
 }
 
 let nextId = 0;
@@ -93,6 +108,12 @@ export function trackFromServer(track: ServerTrack): PlaylistTrack {
     file: null,
     libraryId: null,
     server: { id: track.id, suffix: track.suffix },
+    meta: {
+      title: track.title || track.id,
+      artist: track.artist || null,
+      album: track.album || null,
+      cover: track.coverArt ? { kind: "server", id: track.coverArt } : null,
+    },
   };
 }
 

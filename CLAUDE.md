@@ -879,6 +879,14 @@ any release -- the old one ended in `.app` -- which means the desktop app data s
 fresh once), a tag-driven `.github/workflows/release.yml`, and a real `README.md`.
 WORKFLOW.md's "Shipping" section has the details.
 
+**v0.1.0 is published** (2026-11-29) on GitHub Releases, built by the release workflow on
+all four platforms. **Phase 4 is underway** -- see `tasks/phase-4.md`. **M1 (OS media
+integration + media keys) is done and user-confirmed**: `src-tauri/src/media.rs`
+(souvlaki: SMTC/Now Playing/MPRIS) and `app/src/mediaSession.ts` (the Media Session API on
+the web, plus a silent `<audio>` element Chrome needs before it will route media keys).
+Verified against Windows' real session with `scripts/smtc-probe.ps1`: metadata, cover,
+status and timeline read back, and toggle/seek/next/previous drove the app.
+
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a
 self-hosted server's CA in the OS store does nothing -- so the obvious advice

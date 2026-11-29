@@ -17,6 +17,7 @@ import {
 import { Equalizer } from "./Equalizer";
 import { Goniometer } from "./Goniometer";
 import { LibraryPanel } from "./LibraryPanel";
+import { onMediaControl, setMediaPlayback, setNowPlaying, type MediaControl } from "./mediaSession";
 import { Loudness } from "./Loudness";
 import { Musical } from "./Musical";
 import { VisualizerControls } from "./VisualizerControls";
@@ -42,6 +43,11 @@ const EMPTY: TransportState = {
 /// tens of seconds, so a second's resolution is far more than it needs, and each
 /// tick natively is a command across the Tauri boundary.
 const SCROBBLE_TICK_MS = 1000;
+
+/// How far into a track a media key's "previous" restarts it rather than going
+/// back a track -- the convention every OS player follows (tasks/phase-4.md
+/// decision 6). The on-screen Prev button is unchanged.
+const RESTART_AFTER_SECONDS = 3;
 
 /// localStorage key for the Studio section's open state.
 const STUDIO_OPEN_KEY = "latentPlayer.studioOpen";
@@ -194,9 +200,42 @@ function App() {
       // put in front of someone mid-track. A local file passes a null id and
       // scrobbles nowhere -- direct Last.fm is Phase 4 (PLAN.md §7).
       void serverScrobbleTick(trackId, position, duration, playing).catch(() => {});
+      // The OS's idea of the position, on the same second (Phase 4 M1 decision 5).
+      setMediaPlayback(playing, position, duration);
     }, SCROBBLE_TICK_MS);
     return () => clearInterval(id);
   }, [loaded]);
+
+  // The OS media session (Phase 4 M1): which track, and whether it is playing.
+  // Keyed on the queue entry rather than the index, so a gapless hand-off -- which
+  // moves `current` with no click -- updates the flyout too. The duration rides
+  // along because it is only known once the engine has opened the track.
+  const nowTrack = current === null ? null : (tracks[current] ?? null);
+  useEffect(() => {
+    if (!nowTrack) {
+      setNowPlaying(null);
+      return;
+    }
+    const meta = nowTrack.meta;
+    setNowPlaying({
+      title: meta?.title ?? nowTrack.name,
+      artist: meta?.artist ?? null,
+      album: meta?.album ?? null,
+      duration: state.duration,
+      cover: meta?.cover ?? null,
+    });
+  }, [nowTrack, state.duration]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const { position, duration } = scrobbleInput.current;
+    setMediaPlayback(playing, position, duration);
+  }, [loaded, playing, current]);
+
+  // What the OS asks for, turned into what the app's own controls do. A ref, so
+  // the one subscription below always calls this render's version.
+  const mediaControl = useRef<(control: MediaControl) => void>(() => {});
+  useEffect(() => onMediaControl((control) => mediaControl.current(control)), []);
 
   // Keep the engine's one-deep lookahead pointed at whatever follows the
   // track being heard. Queuing early is the point -- the decoder picks the
@@ -325,6 +364,39 @@ function App() {
       setError(String(e));
     }
   }
+
+  mediaControl.current = (control: MediaControl) => {
+    const clamp = (seconds: number) => Math.min(Math.max(seconds, 0), state.duration);
+    switch (control.action) {
+      case "play":
+        // A queue with nothing loaded yet starts at its top, as a media key should.
+        if (!loaded && tracks.length > 0) void play(0, tracks);
+        else if (loaded && !playing) void togglePlaying();
+        break;
+      case "pause":
+      case "stop":
+        if (playing) void togglePlaying();
+        break;
+      case "toggle":
+        if (!loaded && tracks.length > 0) void play(0, tracks);
+        else if (loaded) void togglePlaying();
+        break;
+      case "next":
+        skip(1);
+        break;
+      case "previous":
+        if (!loaded) break;
+        if (state.position > RESTART_AFTER_SECONDS || current === 0) void commitSeek(0);
+        else skip(-1);
+        break;
+      case "seekBy":
+        if (loaded) void commitSeek(clamp(state.position + control.seconds));
+        break;
+      case "seekTo":
+        if (loaded) void commitSeek(clamp(control.seconds));
+        break;
+    }
+  };
 
   function toggleStudio(open: boolean) {
     setStudioOpen(open);

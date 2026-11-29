@@ -5,6 +5,7 @@
 //! window's raw handle. Proves the same Rust render code that will later
 //! target a browser canvas (`player-rt-wasm`) also runs natively.
 
+mod media;
 mod servers;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -217,7 +218,7 @@ const DEFAULT_EQ_RATE: u32 = 48_000;
 /// The music library (M7). Built in `setup` against the app data directory,
 /// so unlike the playback slot it is always present -- there is no "no library
 /// open" state for the UI to handle.
-type SharedLibrary = Arc<Mutex<Library>>;
+pub(crate) type SharedLibrary = Arc<Mutex<Library>>;
 
 /// The preset library (Phase 3 M7c item 3). Built in `setup` against the app
 /// data directory, beside the music library, and always present for the same
@@ -1262,7 +1263,9 @@ pub fn run() {
             servers::server_state,
             servers::connect_server,
             servers::reconnect_server,
-            servers::forget_server
+            servers::forget_server,
+            media::media_now_playing,
+            media::media_playback
         ])
         // Cover art, served straight to the webview rather than serialised
         // through a command (M7 decision 5). The response carries an explicit
@@ -1336,6 +1339,12 @@ pub fn run() {
             // request timeout to say so -- which on this thread would be the
             // window not appearing for twenty seconds.
             std::thread::spawn(move || servers::reconnect_stored(&data_dir, &server));
+
+            // The OS media session and the media keys with it (Phase 4 M1). Here,
+            // on the main thread and after the main window exists, because Windows
+            // binds the session to that window.
+            let media = media::start(app.handle());
+            app.manage(media);
 
             // Second, plain (no-webview) window hosting the wgpu-rendered
             // visualizer. Built and configured here, on the main thread -- wgpu

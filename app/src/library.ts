@@ -12,7 +12,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "./isTauri";
-import type { PlaylistTrack } from "./playlist";
+import type { PlaylistTrack, TrackMeta } from "./playlist";
 import { trackFromFile, trackFromPath } from "./playlist";
 import {
   allFolders,
@@ -228,7 +228,7 @@ export async function toPlaylistTrack(track: LibraryTrack): Promise<PlaylistTrac
   if (isTauri()) {
     if (!track.path) throw new Error(`"${track.fileName}" has no path`);
     const entry = trackFromPath(track.path);
-    return { ...entry, name: displayName(track), libraryId: track.id };
+    return { ...entry, name: displayName(track), libraryId: track.id, meta: trackMeta(track) };
   }
 
   const stored = (await allTracks()).find((row) => row.id === track.id);
@@ -249,7 +249,17 @@ export async function toPlaylistTrack(track: LibraryTrack): Promise<PlaylistTrac
   if (!last) throw new Error(`"${track.fileName}" has no path inside its folder`);
   const file = await (await dir.getFileHandle(last)).getFile();
   const entry = trackFromFile(file);
-  return { ...entry, name: displayName(track), libraryId: track.id };
+  return { ...entry, name: displayName(track), libraryId: track.id, meta: trackMeta(track) };
+}
+
+/// What the OS's media controls show for a library row (Phase 4 M1).
+function trackMeta(track: LibraryTrack): TrackMeta {
+  return {
+    title: displayName(track),
+    artist: track.artist ?? track.albumArtist,
+    album: track.album,
+    cover: track.coverId ? { kind: "library", id: track.coverId } : null,
+  };
 }
 
 /// What to show for a row: its title, or the file name when it has none. The
