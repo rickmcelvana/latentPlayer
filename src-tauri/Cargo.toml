@@ -24,7 +24,7 @@ log = "0.4"
 # "unstable" gates the plain (non-webview) Window/WindowBuilder API this
 # crate uses to host the wgpu-rendered scope (PLAN.md §5/§8.1's native
 # spike) -- verified against tauri 2.11.5's own source, not assumed.
-tauri = { version = "2.11.3", features = ["unstable"] }
+tauri = { version = "2.11.3", features = ["unstable", "tray-icon"] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
 # player-render::Renderer::new is async (wasm32 needs that; see its own doc

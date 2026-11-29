@@ -170,6 +170,13 @@ pub async fn media_now_playing(app: AppHandle, track: Option<NowPlaying>) -> Res
 }
 
 fn now_playing(app: &AppHandle, track: Option<NowPlaying>) -> Result<(), String> {
+    // The tray's tooltip names the same track (Phase 4 M5 decision 34).
+    if let Some(tray) = app.try_state::<crate::tray::Tray>() {
+        tray.set_track(
+            track.as_ref().map(|t| t.title.as_str()),
+            track.as_ref().and_then(|t| t.artist.as_deref()),
+        );
+    }
     let session = app.state::<MediaSession>();
     let Some(track) = track else {
         return with_controls(&session, |c| c.set_playback(MediaPlayback::Stopped));
@@ -196,6 +203,9 @@ fn now_playing(app: &AppHandle, track: Option<NowPlaying>) -> Result<(), String>
 /// of state and once a second while playing (decision 5).
 #[tauri::command]
 pub fn media_playback(app: AppHandle, playing: bool, position: f64) -> Result<(), String> {
+    if let Some(tray) = app.try_state::<crate::tray::Tray>() {
+        tray.set_playing(playing);
+    }
     let progress = Some(MediaPosition(duration(position).unwrap_or_default()));
     let playback = if playing {
         MediaPlayback::Playing { progress }

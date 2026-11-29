@@ -15,7 +15,8 @@ hits first rather than by what unlocks what.
 - **M3 -- Crossfade**, beside gapless rather than instead of it.
 - **M4 -- Scrobbling to Last.fm and ListenBrainz**, reusing `subsonic/scrobble.rs`'s rule.
   In two halves: M4a ListenBrainz and everything the services share, M4b Last.fm.
-- **Later in the phase, unordered:** system tray and mini-player, tag editing with
+- **M5 -- System tray and mini-player.** Done and user-confirmed (2026-11-29).
+- **Later in the phase, unordered:** tag editing with
   MusicBrainz lookup, synced (LRC) lyrics, smart playlists, reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
   output-device change, offline caching of server tracks, EQ coefficient smoothing).
@@ -403,3 +404,52 @@ desktop, the user's ListenBrainz account validated through the refactor, and Las
 
 What needed a person: an application key, then signing in on both shells and a local track
 reaching their Last.fm profile.
+
+## M5 decisions -- system tray and mini-player
+
+34. **The tray is the media controls again.** Play/pause, next and previous send the same
+    `media-control` event the media keys and the OS flyout send (M1 decision 3), so the
+    frontend's one handler serves all three and no new playback path exists. The tooltip
+    names the track, and the play/pause item's label follows the playing state, both fed
+    by the now-playing calls M1 already makes every second. A left click shows or hides
+    the window; the menu adds the mini-player, show/hide and Quit.
+35. **Closing the window hides it to the tray** (user decision, 2026-11-29); the music keeps
+    playing. Quit is in the tray menu and keeps the established order -- stop the
+    visualizer's redraw thread, then exit. The visualizer window is left as the listener
+    set it.
+36. **The mini-player is a mode of the main window, not a second window.** The window
+    drops its minimum size, shrinks to a strip and stays on top; expanding puts back the
+    size and position it had. A second webview would be a second JavaScript context
+    holding a copy of the queue and the now-playing state, kept in step by messages --
+    the main window *is* the state, so it shrinks instead. Everything else stays mounted,
+    hidden, so nothing restarts.
+37. **The web's mini-player is Document Picture-in-Picture**: the same component rendered
+    into an always-on-top window the browser provides, from the page's own state. Chromium
+    only, so the button appears only where the API exists. There is no web tray; that limit
+    is stated rather than imitated.
+38. **What the strip holds:** cover, title and artist, previous / play-pause / next, a seek
+    bar with the time, and a way back. No visualizer and no library: it is for
+    listening while doing something else.
+
+## M5 -- done and user-confirmed (2026-11-29)
+
+- `src-tauri/src/tray.rs`: the tray (`tray-icon` feature), its menu, the tooltip and the
+  play/pause label (decision 34), fed from `media.rs`'s `now_playing`/`media_playback`.
+  Quit runs the same stop-then-exit closure the close button used to; if the OS offers no
+  tray the close button still quits, since a hidden window with no way back is worse.
+- `set_mini_player` in `lib.rs` (decision 36): saves position, size and maximised state,
+  drops the 720x560 minimum, shrinks to 440x112 logical and pins on top; off restores all
+  of it. `app/src/MiniPlayer.tsx` is the strip; `.app-mini` hides everything else while
+  keeping it mounted. `controls.tsx`/`time.ts` hold the transport icons and `formatTime`
+  both bars share.
+- Web (decision 37): `openPictureInPicture` in `App.tsx` copies the page's stylesheets into
+  the PiP window and portals the same component there; `pagehide` clears it.
+
+Verified over the desktop webview's debug port: the header button shrinks the window to
+440x112 with only the strip visible and nothing overflowing, and "Back to the full player"
+restores 1280x820 exactly. The web button appears where `documentPictureInPicture` exists;
+the automation browser blocks the window itself, as it does any popup. What needs a person:
+the tray (menu, tooltip, left click), close-to-tray, the mini-player under real music, and
+PiP in a real Chrome.
+
+User-confirmed live (2026-11-29): "Tested desktop, tray, web. all works as it should."

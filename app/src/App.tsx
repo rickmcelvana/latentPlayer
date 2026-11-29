@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { TransportIcon } from "./controls";
+import { formatTime } from "./time";
+import { MiniPlayer } from "./MiniPlayer";
 import "./App.css";
 import { isTauri } from "./isTauri";
 import { pickAudioFiles } from "./nativePlayer";
@@ -64,15 +70,6 @@ function formatDb(db: number): string {
   return `${db > 0 ? "+" : "−"}${Math.abs(db).toFixed(1)} dB`;
 }
 
-/// mm:ss. Negative/NaN durations collapse to 0:00 rather than rendering
-/// "NaN:NaN" while nothing is loaded.
-function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
-  const total = Math.floor(seconds);
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
-}
 
 function App() {
   const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
@@ -99,6 +96,18 @@ function App() {
   );
   useEffect(() => {
     void setReplayGain(storedReplayGain()).catch((e) => setError(String(e)));
+  }, []);
+  // The mini-player (Phase 4 M5): the main window shrunk to a strip on the
+  // desktop (decision 36), a Picture-in-Picture window on the web (decision 37).
+  const [mini, setMini] = useState(false);
+  const [pip, setPip] = useState<Window | null>(null);
+  const miniAvailable = isTauri() || "documentPictureInPicture" in window;
+  const toggleMini = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!isTauri()) return;
+    // The tray's "Mini player" item (decision 34).
+    const pending = listen("mini-player", () => toggleMini.current());
+    return () => void pending.then((unlisten) => unlisten());
   }, []);
   // Crossfade's length (Phase 4 M3), told to the engine the same way.
   const [crossfadeSeconds, setCrossfadeSeconds] = useState<number>(() => storedCrossfade());
@@ -430,6 +439,48 @@ function App() {
     }
   };
 
+  toggleMini.current = () => {
+    if (isTauri()) {
+      const next = !mini;
+      invoke("set_mini_player", { on: next })
+        .then(() => setMini(next))
+        .catch((e) => setError(String(e)));
+      return;
+    }
+    if (pip) {
+      pip.close();
+      return;
+    }
+    void openPictureInPicture()
+      .then((win) => {
+        // Closed by its own button, by "Back to the full player", or with the
+        // tab: either way the portal must stop drawing into it.
+        win.addEventListener("pagehide", () => setPip(null), { once: true });
+        setPip(win);
+      })
+      .catch((e) => setError(String(e)));
+  };
+
+  // What the mini-player draws, wherever it is drawn.
+  const miniPlayer = (
+    <MiniPlayer
+      title={nowTrack ? (nowTrack.meta?.title ?? nowTrack.name) : null}
+      artist={nowTrack?.meta?.artist ?? null}
+      cover={nowTrack?.meta?.cover ?? null}
+      loaded={loaded}
+      playing={playing}
+      position={state.position}
+      duration={state.duration}
+      canPrevious={current !== null && current > 0}
+      canNext={current !== null && current < tracks.length - 1}
+      onToggle={() => void togglePlaying()}
+      onPrevious={() => skip(-1)}
+      onNext={() => skip(1)}
+      onSeek={(seconds) => void commitSeek(seconds)}
+      onExpand={() => toggleMini.current()}
+    />
+  );
+
   function toggleStudio(open: boolean) {
     setStudioOpen(open);
     localStorage.setItem(STUDIO_OPEN_KEY, open ? "1" : "0");
@@ -438,13 +489,27 @@ function App() {
   const shown = scrubbing ?? state.position;
 
   return (
-    <div className="app">
+    <div className={mini ? "app app-mini" : "app"}>
+      {/* Everything below stays mounted while the mini-player shows, hidden by
+          `.app-mini`, so nothing restarts when the window grows back. */}
+      {mini && miniPlayer}
+      {pip && createPortal(miniPlayer, pip.document.body)}
       <header className="app-header">
         <img className="app-mark" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
         <h1>Latent Player</h1>
         <span className="version-stamp">
           v{__APP_VERSION__} &middot; {__COMMIT_SHA__}
         </span>
+        {miniAvailable && (
+          <button
+            type="button"
+            className="header-button"
+            onClick={() => toggleMini.current()}
+            title={isTauri() ? "Shrink to a small always-on-top player" : "Open a small always-on-top player"}
+          >
+            Mini player
+          </button>
+        )}
         <a
           className="header-link"
           href="https://github.com/rickmcelvana/latentPlayer"
@@ -691,20 +756,31 @@ function App() {
   );
 }
 
-/// The transport's glyphs, drawn rather than typed: the Unicode media symbols
-/// render as colour emoji on some systems whatever variation selector follows.
-function TransportIcon({ kind }: { kind: "prev" | "play" | "pause" | "next" }) {
-  const shapes = {
-    prev: <path d="M6 5h2v14H6zM20 5v14L9 12z" />,
-    play: <path d="M8 5v14l11-7z" />,
-    pause: <path d="M7 5h4v14H7zM13 5h4v14h-4z" />,
-    next: <path d="M16 5h2v14h-2zM4 5v14l11-7z" />,
-  };
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-      {shapes[kind]}
-    </svg>
-  );
-}
 
 export default App;
+
+/// Opens the browser's Picture-in-Picture window for the mini-player (decision
+/// 37), with this page's styles copied in so the component looks the same there.
+async function openPictureInPicture(): Promise<Window> {
+  const api = (window as unknown as {
+    documentPictureInPicture: { requestWindow(options: { width: number; height: number }): Promise<Window> };
+  }).documentPictureInPicture;
+  const win = await api.requestWindow({ width: 460, height: 120 });
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      const style = win.document.createElement("style");
+      style.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n");
+      win.document.head.appendChild(style);
+    } catch {
+      // A sheet whose rules cannot be read is linked instead.
+      if (sheet.href) {
+        const link = win.document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = sheet.href;
+        win.document.head.appendChild(link);
+      }
+    }
+  }
+  win.document.body.classList.add("pip-body");
+  return win;
+}

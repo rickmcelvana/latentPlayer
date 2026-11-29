@@ -28,6 +28,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.header-button {
+  margin-left: auto;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8125rem;
+}
+
+.header-button + .header-link {
+  margin-left: 1rem;
+}
+
 .header-link {
   margin-left: auto;
   font-size: 0.8125rem;
@@ -1328,4 +1338,91 @@ input[type="range"] {
     cursor: pointer;
     text-decoration: underline;
   }
+}
+
+/* The mini-player (Phase 4 M5): the main window shrunk to a strip on the desktop,
+   or the browser's Picture-in-Picture window on the web. In the strip, everything
+   else stays mounted and hidden. */
+.app-mini > :not(.mini-player) {
+  display: none !important;
+}
+
+.pip-body {
+  margin: 0;
+  background: var(--panel);
+}
+
+.mini-player {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  height: 100vh;
+  padding: 0.5rem 0.75rem;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.mini-cover {
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.mini-cover-empty {
+  background: var(--border);
+}
+
+.mini-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.mini-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mini-title,
+.mini-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-title {
+  color: var(--text-h);
+  font-weight: 500;
+  font-size: 0.9375rem;
+}
+
+.mini-artist {
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+.mini-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+
+  .icon-btn {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+  .icon-btn.play {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+.mini-seek {
+  flex: 1;
+  min-width: 2.5rem;
 }

@@ -913,6 +913,11 @@ page, and the key read at build time from `LASTFM_API_KEY`/`LASTFM_SHARED_SECRET
 (WORKFLOW.md). It also made M4a safer: an answer that is not the API's JSON -- ListenBrainz
 intermittently serves a bot-check page -- is now transient, and plays are dropped only on a
 refusal in the service's own words. `lastfm_http` 3/3, `/listens.html` 17/17.
+**M5 (system tray + mini-player) is done and user-confirmed**: `src-tauri/src/tray.rs`
+(the menu re-sends `media-control`, so no new playback path), the close button hides to the
+tray and Quit lives there, `set_mini_player` shrinks the *main* window to a 440x112
+always-on-top strip (`MiniPlayer.tsx`) and restores it exactly, and the web shell opens the
+same component in Document Picture-in-Picture (Chromium only; no web tray).
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

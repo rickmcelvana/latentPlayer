@@ -9,6 +9,7 @@ mod listens;
 mod measure;
 mod media;
 mod servers;
+mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1127,6 +1128,68 @@ fn set_replay_gain(
     }
 }
 
+/// The main window's size and place before the mini-player took it over, and
+/// whether it was maximised (Phase 4 M5 decision 36). `None` when not in the
+/// mini-player.
+#[derive(Default)]
+struct MiniPlayer(Mutex<Option<SavedWindow>>);
+
+/// Where the main window was, how big, and whether it was maximised.
+type SavedWindow = (tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>, bool);
+
+/// The mini-player's size: a strip with the cover, the title and the transport.
+const MINI_WIDTH: f64 = 440.0;
+const MINI_HEIGHT: f64 = 112.0;
+/// The main window's minimum size, as `tauri.conf.json` sets it.
+const MAIN_MIN_WIDTH: f64 = 720.0;
+const MAIN_MIN_HEIGHT: f64 = 560.0;
+
+/// Turns the main window into the mini-player strip -- smaller than its minimum,
+/// always on top -- or puts it back exactly as it was (decision 36).
+#[tauri::command]
+fn set_mini_player(
+    on: bool,
+    window: tauri::WebviewWindow,
+    saved: tauri::State<MiniPlayer>,
+) -> Result<(), String> {
+    use tauri::LogicalSize;
+    let mut saved = saved.0.lock().unwrap();
+    let fail = |e: tauri::Error| e.to_string();
+    if on {
+        if saved.is_none() {
+            let maximized = window.is_maximized().unwrap_or(false);
+            if maximized {
+                window.unmaximize().map_err(fail)?;
+            }
+            *saved = Some((
+                window.outer_position().map_err(fail)?,
+                window.inner_size().map_err(fail)?,
+                maximized,
+            ));
+        }
+        window
+            .set_min_size(None::<LogicalSize<f64>>)
+            .map_err(fail)?;
+        window
+            .set_size(LogicalSize::new(MINI_WIDTH, MINI_HEIGHT))
+            .map_err(fail)?;
+        window.set_maximizable(false).map_err(fail)?;
+        window.set_always_on_top(true).map_err(fail)?;
+    } else if let Some((position, size, maximized)) = saved.take() {
+        window.set_always_on_top(false).map_err(fail)?;
+        window.set_maximizable(true).map_err(fail)?;
+        window
+            .set_min_size(Some(LogicalSize::new(MAIN_MIN_WIDTH, MAIN_MIN_HEIGHT)))
+            .map_err(fail)?;
+        window.set_size(size).map_err(fail)?;
+        window.set_position(position).map_err(fail)?;
+        if maximized {
+            window.maximize().map_err(fail)?;
+        }
+    }
+    Ok(())
+}
+
 /// The crossfade length in seconds, zero for off (Phase 4 M3): kept for every
 /// track to come, and applied to the one playing now.
 #[tauri::command]
@@ -1302,6 +1365,7 @@ pub fn run() {
         .manage(SharedEq::new(Mutex::new(EqSettings::flat())))
         .manage(SharedReplayGain::default())
         .manage(SharedCrossfade::default())
+        .manage(MiniPlayer::default())
         .invoke_handler(tauri::generate_handler![
             load_file,
             set_next,
@@ -1346,6 +1410,7 @@ pub fn run() {
             servers::server_playlists,
             servers::server_mark,
             servers::server_scrobble_tick,
+            set_mini_player,
             listens::listens_state,
             listens::listenbrainz_connect,
             listens::lastfm_begin,
@@ -1520,27 +1585,53 @@ pub fn run() {
                 });
             }
 
-            // Closing the *main* window ends the app, and does it in an order
-            // that leaves nothing drawing into a window that is going away: stop
-            // the redraw thread first, exit second. Without this the app would
-            // not even quit -- Tauri exits when its last window closes, and the
-            // visualizer window (which no longer closes) is a window, so the UI
-            // would disappear leaving the process and the visualizer behind it.
-            //
-            // On a thread of its own because `VisualizerWindow::stop` may not run on
-            // the main thread: see its own note.
-            if let Some(main_window) = app.get_window("main") {
+            // Quitting ends the app in an order that leaves nothing drawing into
+            // a window that is going away: stop the redraw thread first, exit
+            // second. Without that the app would not even quit -- Tauri exits
+            // when its last window closes, and the visualizer window (which never
+            // closes) is a window. On a thread of its own because
+            // `VisualizerWindow::stop` may not run on the main thread: see its
+            // own note.
+            let quit: Arc<dyn Fn() + Send + Sync> = {
                 let handle = app.handle().clone();
                 let visualizer = Arc::clone(&visualizer);
+                Arc::new(move || {
+                    let handle = handle.clone();
+                    let visualizer = Arc::clone(&visualizer);
+                    std::thread::spawn(move || {
+                        visualizer.stop();
+                        handle.exit(0);
+                    });
+                })
+            };
+
+            // Phase 4 M5: the tray, and Quit with it. Where the OS offers no tray
+            // the close button keeps quitting, since a hidden window with no way
+            // back is worse than either.
+            let has_tray = match tray::build(app.handle(), Arc::clone(&quit)) {
+                Ok(tray) => {
+                    app.manage(tray);
+                    true
+                }
+                Err(e) => {
+                    log::warn!("no system tray: {e}");
+                    false
+                }
+            };
+
+            // Closing the *main* window hides it to the tray and the music keeps
+            // playing (decision 35); the tray brings it back, and its Quit runs
+            // `quit`.
+            if let Some(main_window) = app.get_window("main") {
+                let hide = main_window.clone();
                 main_window.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
-                        let handle = handle.clone();
-                        let visualizer = Arc::clone(&visualizer);
-                        std::thread::spawn(move || {
-                            visualizer.stop();
-                            handle.exit(0);
-                        });
+                        if has_tray {
+                            let _ = hide.hide();
+                        } else {
+                            quit();
+                        }
                     }
                 });
             }
