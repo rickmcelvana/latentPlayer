@@ -859,7 +859,9 @@ each other). The desktop shell's image finder moved to `milk::files`.
 Verified: 125/125 `visual_smoke`, **136/136** at `/visualizer.html` (agreeing
 with the native half), 293 `player-render` tests. **User-confirmed live on the
 desktop (2026-11-22): "so much better ... 100% improvement"** -- the majority of
-the collection now loads and draws; a few still do not, names to follow. Clippy is
+the collection now loads and draws. A later pass over hundreds of presets found "very
+few issues, compared to most of them having issues before" -- MilkDrop polish is parked
+there. Clippy is
 clean except a lint new in Rust 1.99 (`chunks_exact_to_as_chunks`) in untouched
 `player-core` code. Details in `tasks/phase-3.md` "M7c polish".
 

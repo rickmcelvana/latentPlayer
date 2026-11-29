@@ -3827,5 +3827,6 @@ figures on both changed shape checks.
 
 **User-confirmed live on the desktop (2026-11-22)**, against the whole
 collection on real music: *"so much better ... 100% improvement"*. A few
-presets still did not load; the user will collect their names, and those are
-the next polish input.
+presets still did not load. A later pass by the user over hundreds of presets
+(2026-11-28) found "very few issues, compared to most of them having issues
+before", and MilkDrop polish is parked there; development moves on.
