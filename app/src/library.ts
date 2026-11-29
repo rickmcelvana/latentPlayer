@@ -278,6 +278,32 @@ export async function toPlaylistTrack(track: LibraryTrack): Promise<PlaylistTrac
   };
 }
 
+/// The `.lrc` file beside a web library row's track (Phase 4 M6), matched on the
+/// file's stem whatever the case of its extension. Null when there is none, or
+/// when the folder's permission has lapsed -- this never asks, because it is not
+/// reached by a click; playing the track has normally just granted it.
+export async function sidecarBytes(libraryId: string): Promise<Uint8Array | null> {
+  try {
+    const stored = (await allTracks()).find((row) => row.id === libraryId);
+    const folder = stored && (await allFolders()).find((f) => f.id === stored.folderId);
+    if (!stored || !folder?.handle) return null;
+    if ((await folder.handle.queryPermission({ mode: "read" })) !== "granted") return null;
+    let dir = folder.handle;
+    for (const segment of stored.relativePath.slice(0, -1)) dir = await dir.getDirectoryHandle(segment);
+    const name = stored.relativePath[stored.relativePath.length - 1] ?? "";
+    const stem = name.includes(".") ? name.slice(0, name.lastIndexOf(".")) : name;
+    for await (const entry of dir.values()) {
+      if (entry.kind === "file" && entry.name.toLowerCase() === `${stem.toLowerCase()}.lrc`) {
+        const file = await (entry as FileSystemFileHandle).getFile();
+        return new Uint8Array(await file.arrayBuffer());
+      }
+    }
+  } catch {
+    // A moved file or a revoked handle is "no sidecar", not an error to show.
+  }
+  return null;
+}
+
 /// A row's measured ReplayGain, for the engine to use when the file has no gain
 /// tag of its own (Phase 4 M2b).
 function measuredGain(track: LibraryTrack): MeasuredGain | undefined {

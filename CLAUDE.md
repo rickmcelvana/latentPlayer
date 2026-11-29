@@ -918,6 +918,14 @@ refusal in the service's own words. `lastfm_http` 3/3, `/listens.html` 17/17.
 tray and Quit lives there, `set_mini_player` shrinks the *main* window to a 440x112
 always-on-top strip (`MiniPlayer.tsx`) and restores it exactly, and the web shell opens the
 same component in Document Picture-in-Picture (Chromium only; no web tray).
+**M6 (synced lyrics) is done and user-confirmed on the desktop**: `player-core::lyrics` (one `Lyrics`
+from LRC, a lyrics tag, a Subsonic server's structured lyrics or LRCLIB), the order they are
+asked in shared by both shells in `app/src/lyrics.ts`, LRCLIB **opt-in** (it sends the
+track's names to a third party), and a lyrics card that lights and follows the sung line.
+`cargo test -p player-core --test lyrics_http` 4/4, `/lyrics.html` 25/25.
+Its live look also found a **deadlock from Phase 2 M1**: the server panel's Check froze the
+app whenever the connection was alive (an `if let` holding a `MutexGuard` across a second
+`lock()` of the same mutex, under edition 2021) -- fixed, with a test that reproduces it.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

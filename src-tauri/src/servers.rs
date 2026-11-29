@@ -302,7 +302,15 @@ fn reconnect_blocking(data_dir: &Path, shared: &SharedServer) -> Result<ServerSt
         return Ok(ServerState::default());
     };
 
-    if let Some(existing) = shared.lock().unwrap().take() {
+    // Taken in a statement of its own, so the guard is dropped here. Written as
+    // `if let Some(existing) = shared.lock().unwrap().take()`, edition 2021
+    // keeps the guard alive for the whole block -- across the ping, and into the
+    // `shared.lock()` below, which then waits on itself forever. That froze the
+    // app on every "Check" of a live connection (found 2026-11-29): this lock
+    // stayed held, and `server_state`, which runs on the main thread, queued
+    // behind it.
+    let existing = shared.lock().unwrap().take();
+    if let Some(existing) = existing {
         match existing.client.ping() {
             Ok(info) => {
                 let refreshed = Connection { info, ..existing };
@@ -557,6 +565,64 @@ mod tests {
         );
     }
 
+    /// "Check" on a live connection: the ping succeeds and the connection goes
+    /// back in its slot. Run on a thread with a deadline, because the failure
+    /// this guards against is a deadlock -- the test would otherwise hang
+    /// rather than fail.
+    #[test]
+    fn checking_a_live_connection_returns_rather_than_deadlocking() {
+        use std::io::{Read, Write};
+
+        // A loopback server that answers every request with a successful ping.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                let body = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","type":"fake","serverVersion":"1"}}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+            }
+        });
+
+        let dir =
+            std::env::temp_dir().join(format!("latentplayer_servers_check_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings = ServerSettings {
+            base_url: address.clone(),
+            user: "rick".into(),
+            auth: AuthKind::Password,
+        };
+        save_settings(&dir, &settings).unwrap();
+        let connection = connect(&settings, "sesame".into()).expect("the fake server answers");
+        let shared: SharedServer = Arc::new(Mutex::new(Some(connection)));
+
+        let (done, finished) = std::sync::mpsc::channel();
+        {
+            let shared = Arc::clone(&shared);
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                let _ = done.send(reconnect_blocking(&dir, &shared));
+            });
+        }
+        let state = finished
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("checking a live connection must return, not deadlock")
+            .unwrap();
+        assert!(state.connected);
+        assert!(
+            shared.lock().unwrap().is_some(),
+            "the connection is put back"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// Two accounts, or two servers, must not share one credential slot.
     #[test]
     fn credential_keys_are_scoped_to_the_server_and_the_user() {
@@ -647,6 +713,23 @@ pub async fn server_mark(
 ) -> Result<(), String> {
     let client = client_for(&shared)?;
     let result = tauri::async_runtime::spawn_blocking(move || client.mark(&request))
+        .await
+        .map_err(|e| e.to_string())?;
+    reported(result, &shared, &failures)
+}
+
+/// A server track's lyrics (Phase 4 M6): by id, or by artist and title on a
+/// server without OpenSubsonic's `songLyrics`. `None` when it has none.
+#[tauri::command]
+pub async fn server_lyrics(
+    id: String,
+    artist: String,
+    title: String,
+    shared: tauri::State<'_, SharedServer>,
+    failures: tauri::State<'_, SharedFailure>,
+) -> Result<Option<player_core::lyrics::Lyrics>, String> {
+    let client = client_for(&shared)?;
+    let result = tauri::async_runtime::spawn_blocking(move || client.lyrics(&id, &artist, &title))
         .await
         .map_err(|e| e.to_string())?;
     reported(result, &shared, &failures)

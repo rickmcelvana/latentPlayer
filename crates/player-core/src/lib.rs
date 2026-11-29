@@ -14,6 +14,7 @@ pub mod error;
 pub mod library;
 pub mod listens;
 pub mod loudness;
+pub mod lyrics;
 pub mod onset;
 pub mod phase;
 #[cfg(not(target_arch = "wasm32"))]

@@ -17,6 +17,8 @@ import init, {
   subsonicBrowseResult,
   subsonicBrowseUrl,
   subsonicCoverUrl,
+  subsonicLyricsResult,
+  subsonicLyricsUrl,
   subsonicMarkUrl,
   subsonicParse,
   subsonicPlaylistResult,
@@ -36,6 +38,7 @@ import type {
   PlaylistResult,
   ServerTrack,
 } from "./serverTypes";
+import type { Lyrics } from "./lyricsTypes";
 import {
   CURRENT_SERVER,
   deleteServer,
@@ -645,6 +648,37 @@ export async function mark(request: MarkRequest): Promise<void> {
     JSON.stringify(request),
   );
   await write(server, url);
+}
+
+/// A server track's lyrics (Phase 4 M6): by id, then by artist and title when
+/// the server does not know OpenSubsonic's `getLyricsBySongId` -- whether to ask
+/// again is decided in Rust (`fallsBack`), as it is on the desktop.
+export async function lyrics(id: string, artist: string, title: string): Promise<Lyrics | null> {
+  const server = await requireServer();
+  await ready();
+  const ask = async (request: object) => {
+    const json = JSON.stringify(request);
+    const url = subsonicLyricsUrl(
+      server.baseUrl,
+      server.user,
+      server.secret,
+      server.auth === "apiKey",
+      freshSalt(),
+      json,
+    );
+    const response = await get(server, url);
+    return JSON.parse(subsonicLyricsResult(json, new Uint8Array(await response.arrayBuffer()))) as
+      | { ok: true; lyrics: Lyrics | null }
+      | (ParsedFailure & { fallsBack?: boolean });
+  };
+  const first = await ask({ kind: "bySongId", id });
+  if (first.ok) return first.lyrics;
+  if (first.fallsBack && artist && title) {
+    const second = await ask({ kind: "byArtistTitle", artist, title });
+    if (second.ok) return second.lyrics;
+    throw noticed(new SubsonicFailure(second.error));
+  }
+  throw noticed(new SubsonicFailure(first.error));
 }
 
 /// One scrobble (Phase 2 M4). `submission` false is "now playing", true is a

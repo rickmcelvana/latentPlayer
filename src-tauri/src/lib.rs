@@ -6,6 +6,7 @@
 //! target a browser canvas (`player-rt-wasm`) also runs natively.
 
 mod listens;
+mod lyrics;
 mod measure;
 mod media;
 mod servers;
@@ -1409,6 +1410,9 @@ pub fn run() {
             servers::server_browse,
             servers::server_playlists,
             servers::server_mark,
+            servers::server_lyrics,
+            lyrics::local_lyrics,
+            lyrics::lrclib_lyrics,
             servers::server_scrobble_tick,
             set_mini_player,
             listens::listens_state,

@@ -16,8 +16,9 @@ hits first rather than by what unlocks what.
 - **M4 -- Scrobbling to Last.fm and ListenBrainz**, reusing `subsonic/scrobble.rs`'s rule.
   In two halves: M4a ListenBrainz and everything the services share, M4b Last.fm.
 - **M5 -- System tray and mini-player.** Done and user-confirmed (2026-11-29).
+- **M6 -- Synced lyrics.** Done and user-confirmed on the desktop (2026-11-29).
 - **Later in the phase, unordered:** tag editing with
-  MusicBrainz lookup, synced (LRC) lyrics, smart playlists, reference-track loudness-matched
+  MusicBrainz lookup, smart playlists, reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
   output-device change, offline caching of server tracks, EQ coefficient smoothing).
 
@@ -453,3 +454,81 @@ the tray (menu, tooltip, left click), close-to-tray, the mini-player under real 
 PiP in a real Chrome.
 
 User-confirmed live (2026-11-29): "Tested desktop, tray, web. all works as it should."
+
+## M6 decisions -- synced lyrics
+
+39. **One `Lyrics` from every source, defined in `player-core::lyrics`.** Lines with a start
+    time in seconds (offset applied) or none, plus `synced` and `instrumental`. LRC parsing,
+    the server's structured lyrics and LRCLIB's answer all end there, on both shells, so a
+    `.lrc` file cannot sync differently on the desktop than in a browser. The parser takes
+    what files and tags actually hold: every timestamp precision, `[mm:ss:xx]`, several
+    stamps per line, `[offset:]` (positive is sooner, as LRC and OpenSubsonic both define
+    it), metadata tags skipped, enhanced word timings stripped, and plain text as the same
+    function's untimed case -- a lyrics tag carries LRC as often as prose.
+40. **The order sources are asked in is `app/src/lyrics.ts`, shared by both shells**,
+    because it is a run of asynchronous lookups beside the UI that waits on them. The
+    track's own first (a server track: its server; a local file: a `.lrc` beside it, then
+    its lyrics tag); synced lyrics there are the answer; otherwise LRCLIB if turned on,
+    whose synced lyrics beat the track's own plain ones; otherwise whatever plain lyrics
+    turned up, the track's own first. One answer per track per session; failures are not
+    kept.
+41. **LRCLIB is opt-in** (user decision, 2026-11-29): a lookup sends the artist, title,
+    album and length to lrclib.net, so nothing is sent until the listener ticks "Look up
+    online" in the lyrics card. The client names itself as LRCLIB asks -- `User-Agent`
+    natively, `Lrclib-Client` from a browser (which cannot set `User-Agent`; LRCLIB's CORS
+    allows the header) -- and the homepage it gives is latentbeats.com.
+42. **Server lyrics ask by id, then by name only when the server could not.**
+    `getLyricsBySongId` (OpenSubsonic `songLyrics`) answers for the exact track with synced
+    lines; a server without it answers in its own envelope, and only that -- never a
+    transport failure or a refused login -- earns a `getLyrics` by artist and title
+    (`subsonic::lyrics::falls_back`, the one rule both shells ask). The main words beat a
+    translation, synced beats unsynced.
+43. **A `.lrc` sidecar is matched on the file's stem whatever the case of its extension**,
+    because `Song.LRC` is as common as `Song.lrc`. On the web it is read through the library
+    folder's handle when its permission is still granted (never asked for: the lookup is not
+    a click); a file picked on its own has no folder to look in. Files are decoded as UTF-8,
+    UTF-16 with a byte-order mark, or Latin-1 rather than dropped.
+44. **The card shows, it does not edit.** The playing track's lyrics in the side column, the
+    sung line lit and kept centred in its own scroller (never the page's), the past dimmed,
+    a click on a synced line seeking to it, and four seconds of the listener's own scrolling
+    before it follows the song again. Where they came from is always said.
+
+## M6 -- done and user-confirmed on the desktop (2026-11-29)
+
+- `player-core`: `lyrics/mod.rs` (`Lyrics`, `parse_lrc`, `decode_text`), `lyrics/lrclib.rs`
+  (URL and answer), `lyrics/http.rs` (the native transport), `subsonic/lyrics.rs` (both
+  endpoints, the choice among structured lyrics, `falls_back`) and `HttpClient::lyrics`;
+  `TrackTags::lyrics` from symphonia's `StandardTag::Lyrics` (USLT, Vorbis
+  `LYRICS`/`UNSYNCEDLYRICS`, APE, MP4 `©lyr`).
+- Desktop: `src-tauri/src/lyrics.rs` (`local_lyrics`, `lrclib_lyrics`) and
+  `servers::server_lyrics`. Web: `parseLrc`/`decodeLyricsText`/`subsonicLyrics*`/`lrclib*`
+  and `WasmTags.lyrics` in the wasm binding, `subsonicWeb.lyrics`, `library.sidecarBytes`.
+- `lyrics.ts` (the order), `LyricsPanel.tsx` (the card).
+
+Verified: 22 unit tests in `player-core` (USLT through the real tag reader among them),
+**4/4** `cargo test -p player-core --test lyrics_http` (by id once; an old server asked again
+by name; a refused login not asked twice; LRCLIB sent the signature and its 404/429 read),
+the sidecar test in `src-tauri`, and **25/25** at `/lyrics.html` in a real browser, agreeing
+with the native answers and driving the real lookup order against a fake LRCLIB. Live: the
+desktop commands over the debug port (an uppercase `.LRC` sidecar, a USLT tag with its
+names, and real LRCLIB returning 114 synced lines), real LRCLIB from the browser (the
+`Lrclib-Client` preflight accepted), the card on the web following a tagged file and seeking
+on a click, and the real Navidrome answering `getLyricsBySongId` without error -- though
+none of the tracks tried has lyrics on that server, so a server track *with* lyrics is still
+to see.
+
+User-confirmed live on the desktop (2026-11-29): "the lyrics lookup work perfectly. The
+tracks followed when clicking ahead in lyrics."
+
+**A Phase 2 bug found on the way, and fixed.** That live look began with the app freezing
+on the server panel's **Check** and having to be force-closed. Not lyrics: a deadlock in
+`servers::reconnect_blocking` since Phase 2 M1 (`d56ecd2`). `if let Some(existing) =
+shared.lock().unwrap().take() { .. }` keeps the guard alive for the whole block under
+edition 2021, so a successful ping of the open connection reached `shared.lock()` again and
+waited on itself -- and every later command that needs the server queued behind it,
+`server_state` among them, which runs on the main thread. It only bites when Check finds the
+connection *alive*, which is why connecting, reconnecting after a failure and every other
+server call never showed it. The guard is now taken in a statement of its own;
+`checking_a_live_connection_returns_rather_than_deadlocking` reproduces the hang (it times
+out on the old line) and passes on the new one, and two Checks of the live Navidrome in a
+row now return in 6ms.

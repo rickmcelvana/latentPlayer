@@ -1426,3 +1426,57 @@ input[type="range"] {
   flex: 1;
   min-width: 2.5rem;
 }
+
+/* Lyrics (Phase 4 M6). The list scrolls on its own so following the song never
+   moves the page; the active line is lit and the sung ones dim. */
+.lyrics-online {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.lyrics {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  position: relative;
+  line-height: 1.5;
+  color: var(--text-h);
+
+  li {
+    padding: 0.125rem 0.25rem;
+  }
+
+  button {
+    all: unset;
+    cursor: pointer;
+    border-radius: 4px;
+    padding: 0 0.25rem;
+    margin: 0 -0.25rem;
+
+    &:hover {
+      background: var(--accent-bg);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent-border);
+    }
+  }
+
+  &.synced {
+    li {
+      color: var(--text);
+      transition: color 0.2s;
+    }
+    li.past {
+      color: var(--text-d);
+    }
+    li.active {
+      color: var(--accent);
+      font-weight: 600;
+    }
+  }
+}

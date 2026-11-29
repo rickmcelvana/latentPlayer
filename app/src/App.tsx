@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { TransportIcon } from "./controls";
 import { formatTime } from "./time";
 import { MiniPlayer } from "./MiniPlayer";
+import { LyricsPanel } from "./LyricsPanel";
 import "./App.css";
 import { isTauri } from "./isTauri";
 import { pickAudioFiles } from "./nativePlayer";
@@ -702,6 +703,15 @@ function App() {
             ) : (
               <p className="hint">Add files, or play something from the library.</p>
             )}
+          </section>
+
+          <section className="card">
+            <LyricsPanel
+              track={nowTrack}
+              position={state.position}
+              duration={state.duration}
+              onSeek={(seconds) => void commitSeek(seconds)}
+            />
           </section>
 
           <section className="card">

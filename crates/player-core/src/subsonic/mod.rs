@@ -45,6 +45,9 @@ pub mod browse;
 /// The server's playlists (Phase 2 M4), reading and writing.
 pub mod playlists;
 
+/// A server track's lyrics (Phase 4 M6).
+pub mod lyrics;
+
 /// Scrobbling (Phase 2 M4), including the rule for when a play counts.
 pub mod scrobble;
 
@@ -55,6 +58,7 @@ pub use browse::{
     cover_art_params, parse_browse, AlbumRow, AlbumSort, ArtistRow, BrowseRequest, BrowseResult,
     TrackRow, COVER_SIZE_PX,
 };
+pub use lyrics::{parse_lyrics, LyricsRequest};
 pub use playlists::{parse_playlists, PlaylistRequest, PlaylistResult, PlaylistRow};
 pub use scrobble::{scrobble_params, ScrobbleAction, ScrobbleRequest, ScrobbleTracker};
 pub use stars::{parse_mark, MarkRequest, StarTarget};
@@ -237,6 +241,11 @@ fn encode(value: &str) -> String {
         }
     }
     out
+}
+
+/// The same encoding, for other services' query strings (LRCLIB, Phase 4 M6).
+pub(crate) fn percent_encode(value: &str) -> String {
+    encode(value)
 }
 
 /// What every response carries, whether it succeeded or not.

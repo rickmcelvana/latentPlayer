@@ -45,6 +45,12 @@ impl WasmTags {
         Ok(WasmTags { inner })
     }
 
+    /// The lyrics tag's text, plain or LRC (Phase 4 M6) -- `parseLrc` reads it.
+    #[wasm_bindgen(getter)]
+    pub fn lyrics(&self) -> Option<String> {
+        self.inner.lyrics.clone()
+    }
+
     #[wasm_bindgen(getter)]
     pub fn title(&self) -> Option<String> {
         self.inner.title.clone()
@@ -1139,6 +1145,101 @@ pub fn subsonic_playlist_result(request_json: &str, bytes: &[u8]) -> String {
             value.to_string()
         }
         Err(error) => subsonic_failure_json(&error).to_string(),
+    }
+}
+
+/// Reads LRC or plain lyrics text (Phase 4 M6): a `Lyrics` as JSON, or `null`
+/// when there are no words. `player_core::lyrics::parse_lrc`, so a `.lrc` file
+/// syncs the same on both shells.
+#[wasm_bindgen(js_name = parseLrc)]
+pub fn parse_lrc(text: &str) -> String {
+    serde_json::to_string(&player_core::lyrics::parse_lrc(text)).unwrap_or_else(|_| "null".into())
+}
+
+/// A `.lrc` file's bytes as text, whatever encoding it was saved in.
+#[wasm_bindgen(js_name = decodeLyricsText)]
+pub fn decode_lyrics_text(bytes: &[u8]) -> String {
+    player_core::lyrics::decode_text(bytes)
+}
+
+/// The URL for one lyrics request to the server (Phase 4 M6). `request_json` is
+/// a `LyricsRequest`: `{"kind":"bySongId","id":..}` or
+/// `{"kind":"byArtistTitle","artist":..,"title":..}`.
+#[wasm_bindgen(js_name = subsonicLyricsUrl)]
+pub fn subsonic_lyrics_url(
+    base_url: &str,
+    user: &str,
+    secret: &str,
+    is_api_key: bool,
+    salt: &str,
+    request_json: &str,
+) -> Result<String, JsValue> {
+    let request: player_core::subsonic::LyricsRequest = serde_json::from_str(request_json)
+        .map_err(|e| JsValue::from_str(&format!("bad lyrics request: {e}")))?;
+    subsonic_url_with(
+        base_url,
+        user,
+        secret,
+        is_api_key,
+        salt,
+        request.endpoint(),
+        &request.params(),
+    )
+}
+
+/// Reads the answer to a lyrics request: `{"ok":true,"lyrics":..|null}`, or the
+/// usual failure shape plus `fallsBack` -- whether asking by artist and title is
+/// worth a second request (`subsonic::lyrics::falls_back`).
+#[wasm_bindgen(js_name = subsonicLyricsResult)]
+pub fn subsonic_lyrics_result(request_json: &str, bytes: &[u8]) -> String {
+    let request: player_core::subsonic::LyricsRequest = match serde_json::from_str(request_json) {
+        Ok(request) => request,
+        Err(_) => return unreadable_request_json("the lyrics request could not be read"),
+    };
+    match player_core::subsonic::parse_lyrics(&request, bytes) {
+        Ok(parsed) => serde_json::json!({ "ok": true, "lyrics": parsed.payload }).to_string(),
+        Err(error) => {
+            let mut value = subsonic_failure_json(&error);
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "fallsBack".into(),
+                    player_core::subsonic::lyrics::falls_back(&error).into(),
+                );
+            }
+            value.to_string()
+        }
+    }
+}
+
+/// LRCLIB's `GET /api/get` URL for a query (Phase 4 M6): `query_json` is
+/// `{"artist":..,"title":..,"album":..|null,"duration":..|null}`. Empty when the
+/// query lacks the two names LRCLIB requires.
+#[wasm_bindgen(js_name = lrclibUrl)]
+pub fn lrclib_url(query_json: &str) -> Result<String, JsValue> {
+    use player_core::lyrics::lrclib;
+    let query: lrclib::LrclibQuery = serde_json::from_str(query_json)
+        .map_err(|e| JsValue::from_str(&format!("bad LRCLIB query: {e}")))?;
+    Ok(if query.is_askable() {
+        lrclib::get_url(lrclib::API_ROOT, &query)
+    } else {
+        String::new()
+    })
+}
+
+/// How this app names itself to LRCLIB -- sent as `Lrclib-Client` from a
+/// browser, which cannot set `User-Agent`.
+#[wasm_bindgen(js_name = lrclibClient)]
+pub fn lrclib_client() -> String {
+    player_core::lyrics::lrclib::USER_AGENT.to_string()
+}
+
+/// Reads LRCLIB's answer: `{"ok":true,"lyrics":..|null}` or
+/// `{"ok":false,"error":"..."}`.
+#[wasm_bindgen(js_name = lrclibResult)]
+pub fn lrclib_result(status: u16, bytes: &[u8]) -> String {
+    match player_core::lyrics::lrclib::parse_get(status, bytes) {
+        Ok(lyrics) => serde_json::json!({ "ok": true, "lyrics": lyrics }).to_string(),
+        Err(error) => serde_json::json!({ "ok": false, "error": error.to_string() }).to_string(),
     }
 }
 

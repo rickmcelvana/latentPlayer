@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 
 use super::browse::{cover_art_params, parse_browse, BrowseRequest, BrowseResult, TrackRow};
+use super::lyrics::{falls_back, parse_lyrics, LyricsRequest};
 use super::playlists::{parse_playlists, PlaylistRequest, PlaylistResult};
 use super::scrobble::scrobble_params;
 use super::stars::{parse_mark, MarkRequest};
@@ -187,6 +188,33 @@ impl HttpClient {
     pub fn playlists(&self, request: &PlaylistRequest) -> Result<PlaylistResult, SubsonicError> {
         let bytes = self.fetch(&self.url_for(request.endpoint(), &request.params())?)?;
         Ok(parse_playlists(request, &bytes)?.payload)
+    }
+
+    /// A track's lyrics (Phase 4 M6): by id where the server speaks OpenSubsonic's
+    /// `songLyrics`, by artist and title where it does not. `None` when the server
+    /// has none.
+    pub fn lyrics(
+        &self,
+        id: &str,
+        artist: &str,
+        title: &str,
+    ) -> Result<Option<crate::lyrics::Lyrics>, SubsonicError> {
+        let by_id = LyricsRequest::BySongId { id: id.into() };
+        let first = self
+            .fetch(&self.url_for(by_id.endpoint(), &by_id.params())?)
+            .and_then(|bytes| parse_lyrics(&by_id, &bytes));
+        match first {
+            Ok(parsed) => Ok(parsed.payload),
+            Err(error) if falls_back(&error) && !artist.is_empty() && !title.is_empty() => {
+                let by_name = LyricsRequest::ByArtistTitle {
+                    artist: artist.into(),
+                    title: title.into(),
+                };
+                let bytes = self.fetch(&self.url_for(by_name.endpoint(), &by_name.params())?)?;
+                Ok(parse_lyrics(&by_name, &bytes)?.payload)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// One star, unstar or rating (Phase 2 M4).

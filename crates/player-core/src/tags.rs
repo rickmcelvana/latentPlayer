@@ -68,6 +68,10 @@ pub struct TrackTags {
     pub cover: Option<CoverArt>,
     /// ReplayGain, when the file carries it (Phase 4 M2).
     pub replay_gain: ReplayGainTags,
+    /// The lyrics tag's text, as stored -- plain or LRC, which
+    /// `lyrics::parse_lrc` tells apart (Phase 4 M6). ID3's `USLT`, Vorbis
+    /// `LYRICS`/`UNSYNCEDLYRICS`, APE and MP4's `\u{a9}lyr` all arrive here.
+    pub lyrics: Option<String>,
 }
 
 impl TrackTags {
@@ -178,6 +182,7 @@ fn apply_revision(tags: &mut TrackTags, revision: &MetadataRevision) {
             StandardTag::Album(v) => tags.album = Some(v.to_string()),
             StandardTag::AlbumArtist(v) => tags.album_artist = Some(v.to_string()),
             StandardTag::Genre(v) => tags.genre = Some(v.to_string()),
+            StandardTag::Lyrics(v) => tags.lyrics = Some(v.to_string()),
             StandardTag::TrackNumber(v) => tags.track_number = u32::try_from(*v).ok(),
             StandardTag::DiscNumber(v) => tags.disc_number = u32::try_from(*v).ok(),
             // Symphonia parses a bare year into `RecordingYear` and a full
@@ -362,6 +367,22 @@ mod tests {
         // And through the decoder, which is what playback reads.
         let decoder = crate::stream::StreamingDecoder::open(&source).unwrap();
         assert_eq!(decoder.replay_gain(), expected);
+    }
+
+    /// A `USLT` frame carrying LRC, the way taggers such as Mp3tag write synced
+    /// lyrics into an MP3 (Phase 4 M6).
+    #[test]
+    fn reads_the_lyrics_tag() {
+        let mut body = vec![0u8];
+        body.extend_from_slice(b"eng");
+        body.push(0); // empty description
+        body.extend_from_slice(b"[00:01.00]first line\n[00:02.50]second line");
+        let source = tagged(&[id3_frame(b"USLT", &body)], 1024);
+        let text = read_tags(&source).unwrap().lyrics.unwrap();
+        let lyrics = crate::lyrics::parse_lrc(&text).unwrap();
+        assert!(lyrics.synced);
+        assert_eq!(lyrics.lines[1].start, Some(2.5));
+        assert_eq!(lyrics.lines[1].text, "second line");
     }
 
     #[test]
