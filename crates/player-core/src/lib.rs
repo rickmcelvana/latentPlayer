@@ -21,6 +21,7 @@ pub mod playback;
 /// `InMemorySource` instead.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod remote;
+pub mod replaygain;
 pub mod resample;
 pub mod source;
 pub mod spectrum;

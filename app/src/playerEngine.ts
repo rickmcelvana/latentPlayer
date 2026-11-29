@@ -55,6 +55,9 @@ export interface TransportState {
   /// say until now, which over a network is the difference between "this is
   /// slow" and "this is broken".
   buffering: boolean;
+  /// The gain ReplayGain is applying to the audible track, in dB (0 when off or
+  /// untagged). Display only: it acts after the meters (Phase 4 M2).
+  replayGainDb: number;
 }
 
 /// The load in flight, if any. One at a time by construction -- a second load
@@ -350,6 +353,12 @@ export async function setEq(settings: EqSettings): Promise<EqState> {
   return waitForCurve(before);
 }
 
+/// The ReplayGain setting (Phase 4 M2): to the worker, which keeps it across
+/// tracks and writes it into each buffer the worklet reads.
+export function setReplayGain(mode: number, preampDb: number, preventClipping: boolean): void {
+  getWorker().postMessage({ type: "replayGain", mode, preampDb, preventClipping });
+}
+
 /// The current setting and its curve.
 export async function eqState(): Promise<EqState> {
   // Asking is what triggers the first curve, since the worker owns the Rust
@@ -392,6 +401,7 @@ export function transport(): TransportState {
       finished: false,
       trackIndex: 0,
       buffering: false,
+      replayGainDb: 0,
     };
   }
   const { control } = views;
@@ -414,6 +424,7 @@ export function transport(): TransportState {
     buffering:
       !finished &&
       Atomics.load(control, CONTROL.starvedFrames) >= bufferingAfterFrames(sampleRate),
+    replayGainDb: 20 * Math.log10(views.controlFloat[CONTROL.replayGainApplied] || 1),
   };
 }
 

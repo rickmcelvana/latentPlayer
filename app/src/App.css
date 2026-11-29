@@ -302,6 +302,24 @@ button,
   min-width: 0;
 }
 
+.replay-gain-db {
+  min-width: 4.5em;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+select {
+  background: var(--bg);
+  color: var(--text-h);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.25rem 0.4rem;
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+}
+
 .volume {
   display: flex;
   align-items: center;

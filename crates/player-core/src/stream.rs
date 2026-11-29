@@ -48,6 +48,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase};
 
 use crate::error::PlayerError;
+use crate::replaygain::ReplayGainTags;
 use crate::source::PlaybackSource;
 
 /// An open decoder positioned somewhere in a track.
@@ -57,6 +58,7 @@ use crate::source::PlaybackSource;
 pub struct StreamingDecoder {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
+    replay_gain: ReplayGainTags,
     track_id: u32,
     time_base: Option<TimeBase>,
     channels: u16,
@@ -132,9 +134,15 @@ impl StreamingDecoder {
                 )
             });
 
+        // ReplayGain off the probe already made (Phase 4 M2). After everything
+        // above, because reading the metadata log borrows the reader mutably.
+        let mut format = format;
+        let replay_gain = ReplayGainTags::from_format(format.as_mut());
+
         Ok(Self {
             format,
             decoder,
+            replay_gain,
             track_id,
             time_base,
             channels,
@@ -144,6 +152,11 @@ impl StreamingDecoder {
             discard_frames: 0,
             finished: false,
         })
+    }
+
+    /// The track's ReplayGain tags, read when it was opened (Phase 4 M2).
+    pub fn replay_gain(&self) -> ReplayGainTags {
+        self.replay_gain
     }
 
     pub fn channels(&self) -> u16 {

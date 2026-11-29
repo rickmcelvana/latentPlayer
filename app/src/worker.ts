@@ -29,6 +29,7 @@ import {
   BOUNDARY_AT,
   BOUNDARY_BASE,
   BOUNDARY_FIELDS,
+  BOUNDARY_REPLAY_GAIN,
   BOUNDARY_SLOTS,
   BOUNDARY_TOTAL_FRAMES,
   CONTROL,
@@ -90,7 +91,16 @@ interface EqRequest {
   gainsDb: number[];
 }
 
-type Request = LoadRequest | QueueRequest | WakeRequest | EqRequest;
+/// The ReplayGain setting (Phase 4 M2). Kept here across tracks like the EQ, and
+/// written into each new buffer; the worklet applies it.
+interface ReplayGainRequest {
+  type: "replayGain";
+  mode: number;
+  preampDb: number;
+  preventClipping: boolean;
+}
+
+type Request = LoadRequest | QueueRequest | WakeRequest | EqRequest | ReplayGainRequest;
 
 interface LoadedResponse {
   type: "loaded";
@@ -152,6 +162,7 @@ let seq = 0;
 let eqEnabled = true;
 let eqPreampDb = 0;
 let eqGainsDb: number[] = new Array(EQ_BANDS).fill(0);
+let replayGain = { mode: 0, preampDb: 0, preventClipping: true };
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /// The track being decoded, and the one queued behind it.
@@ -182,6 +193,11 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     wasmReady ??= init();
     await wasmReady;
     publishEq();
+    return;
+  }
+  if (e.data.type === "replayGain") {
+    replayGain = { mode: e.data.mode, preampDb: e.data.preampDb, preventClipping: e.data.preventClipping };
+    publishReplayGain();
     return;
   }
   if (e.data.type === "queue") {
@@ -224,6 +240,10 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     // Into the *new* buffer, before the worklet reading it plays a frame: a
     // listener sets their EQ once, not once per track.
     publishEq();
+    // The first track's ReplayGain tags, and the setting, likewise before the
+    // first frame (Phase 4 M2).
+    writeReplayGainTags(views.controlFloat, CONTROL.replayGainTrackGain, decoder.replay_gain);
+    publishReplayGain();
 
     const response: LoadedResponse = {
       type: "loaded",
@@ -240,6 +260,21 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     self.postMessage(response);
   }
 };
+
+/// Writes the ReplayGain setting into the current buffer, where the worklet reads
+/// it every block.
+function publishReplayGain(): void {
+  if (!views) return;
+  views.controlFloat[CONTROL.replayGainMode] = replayGain.mode;
+  views.controlFloat[CONTROL.replayGainPreamp] = replayGain.preampDb;
+  views.controlFloat[CONTROL.replayGainPreventClipping] = replayGain.preventClipping ? 1 : 0;
+}
+
+/// Copies a decoder's four ReplayGain values (NaN = absent) to `at..at+4` of the
+/// control block's float view -- the live slots, or a boundary record's.
+function writeReplayGainTags(floats: Float32Array, at: number, tags: Float32Array): void {
+  for (let i = 0; i < 4; i++) floats[at + i] = tags[i] ?? NaN;
+}
 
 /// Designs the cascade for the current settings, writes it where the worklet
 /// will find it, and sends the curve back to the UI.
@@ -454,11 +489,13 @@ function handOff(control: Int32Array): boolean {
 
   const at = Atomics.load(control, CONTROL.writtenFrames);
   const totalFrames = Math.round(opened.duration_seconds * outRate);
-  if (!pushBoundary(control, at, totalFrames)) {
+  const tags = opened.replay_gain;
+  if (!pushBoundary(control, at, totalFrames, tags)) {
     // Only reachable with more tracks in flight than the ring holds audio
     // for. Publishing here reports the change early rather than losing it;
     // the audio is unaffected.
     Atomics.store(control, CONTROL.totalFrames, totalFrames);
+    if (views) writeReplayGainTags(views.controlFloat, CONTROL.replayGainTrackGain, tags);
     Atomics.add(control, CONTROL.trackIndex, 1);
   }
 
@@ -476,13 +513,19 @@ function handOff(control: Int32Array): boolean {
 }
 
 /// Appends a boundary record. False when the queue is full.
-function pushBoundary(control: Int32Array, at: number, totalFrames: number): boolean {
+function pushBoundary(
+  control: Int32Array,
+  at: number,
+  totalFrames: number,
+  replayGainTags: Float32Array,
+): boolean {
   const tail = Atomics.load(control, CONTROL.boundaryTail);
   const next = (tail + 1) % BOUNDARY_SLOTS;
   if (next === Atomics.load(control, CONTROL.boundaryHead)) return false;
   const base = BOUNDARY_BASE + tail * BOUNDARY_FIELDS;
   control[base + BOUNDARY_AT] = at;
   control[base + BOUNDARY_TOTAL_FRAMES] = totalFrames;
+  if (views) writeReplayGainTags(views.controlFloat, base + BOUNDARY_REPLAY_GAIN, replayGainTags);
   // Release the record only once its fields are written.
   Atomics.store(control, CONTROL.boundaryTail, next);
   return true;

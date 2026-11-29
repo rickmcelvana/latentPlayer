@@ -886,6 +886,10 @@ integration + media keys) is done and user-confirmed**: `src-tauri/src/media.rs`
 the web, plus a silent `<audio>` element Chrome needs before it will route media keys).
 Verified against Windows' real session with `scripts/smtc-probe.ps1`: metadata, cover,
 status and timeline read back, and toggle/seek/next/previous drove the app.
+**M2 (ReplayGain) is done and user-confirmed**: `player-core::replaygain`, tags on
+the gapless boundary on both shells, the gain applied after the tap (meters keep measuring
+the file), ramped output levels on both engines. 8/8 at `/replaygain.html`, and the
+desktop engine switching gain at a real seam.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

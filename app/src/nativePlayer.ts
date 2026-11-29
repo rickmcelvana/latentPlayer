@@ -53,6 +53,9 @@ export interface TransportState {
   /// difference between "slow" and "broken", and until M5 the two drew the
   /// same picture: playing, with the position held and nothing said.
   buffering: boolean;
+  /// The gain ReplayGain is applying to the audible track, in dB (0 when off or
+  /// untagged). Display only: it acts after the meters (Phase 4 M2).
+  replayGainDb: number;
 }
 
 /// Decodes and starts playing the file at `path`.

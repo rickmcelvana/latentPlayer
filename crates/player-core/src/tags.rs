@@ -26,6 +26,7 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTag, StandardVisualKey};
 
 use crate::error::PlayerError;
+use crate::replaygain::ReplayGainTags;
 use crate::source::PlaybackSource;
 
 /// An embedded image, as stored in the file.
@@ -65,6 +66,8 @@ pub struct TrackTags {
     /// The front cover if the file names one, otherwise the first image it
     /// carries. Absent when it carries none.
     pub cover: Option<CoverArt>,
+    /// ReplayGain, when the file carries it (Phase 4 M2).
+    pub replay_gain: ReplayGainTags,
 }
 
 impl TrackTags {
@@ -195,6 +198,8 @@ fn apply_revision(tags: &mut TrackTags, revision: &MetadataRevision) {
         }
     }
 
+    tags.replay_gain.apply_revision(revision);
+
     // The front cover if the file names one, else the first picture present.
     // A well-tagged album often carries several (front, back, artist), and
     // "whichever came first" would show the back of the sleeve about as often
@@ -324,6 +329,48 @@ mod tests {
         let mut bytes = id3v2(frames);
         bytes.extend_from_slice(&wav(audio_frames));
         InMemorySource::new(bytes, Some("wav".to_string()))
+    }
+
+    /// A `TXXX` body: encoding, null-terminated description, then the value -- the
+    /// frame every ReplayGain tagger writes into ID3.
+    fn user_text_frame(description: &str, value: &str) -> Vec<u8> {
+        let mut body = vec![0u8];
+        body.extend_from_slice(description.as_bytes());
+        body.push(0);
+        body.extend_from_slice(value.as_bytes());
+        id3_frame(b"TXXX", &body)
+    }
+
+    #[test]
+    fn reads_replay_gain_through_the_tags_and_the_decoder() {
+        let source = tagged(
+            &[
+                user_text_frame("REPLAYGAIN_TRACK_GAIN", "-7.25 dB"),
+                user_text_frame("REPLAYGAIN_TRACK_PEAK", "0.977"),
+                user_text_frame("REPLAYGAIN_ALBUM_GAIN", "-6.10 dB"),
+                user_text_frame("REPLAYGAIN_ALBUM_PEAK", "0.999"),
+            ],
+            1024,
+        );
+        let expected = ReplayGainTags {
+            track_gain_db: Some(-7.25),
+            track_peak: Some(0.977),
+            album_gain_db: Some(-6.1),
+            album_peak: Some(0.999),
+        };
+        assert_eq!(read_tags(&source).unwrap().replay_gain, expected);
+        // And through the decoder, which is what playback reads.
+        let decoder = crate::stream::StreamingDecoder::open(&source).unwrap();
+        assert_eq!(decoder.replay_gain(), expected);
+    }
+
+    #[test]
+    fn an_untagged_file_has_no_replay_gain() {
+        let source = tagged(&[text_frame(b"TIT2", "Plain")], 1024);
+        assert_eq!(
+            read_tags(&source).unwrap().replay_gain,
+            ReplayGainTags::default()
+        );
     }
 
     #[test]

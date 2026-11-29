@@ -30,7 +30,7 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -42,6 +42,7 @@ use crate::analysis::{MeterSnapshot, Meters, MusicalSnapshot, GONIOMETER_POINTS}
 use crate::channels::{adapt_channels, ChannelShape};
 use crate::eq::{EqCoefficients, EqProcessor, EqSettings};
 use crate::error::PlayerError;
+use crate::replaygain::{linear_gain, ReplayGainMode, ReplayGainSettings, ReplayGainTags};
 use crate::resample::StreamingResampler;
 use crate::source::PlaybackSource;
 use crate::stream::StreamingDecoder;
@@ -146,11 +147,64 @@ struct Shared {
     /// Tells the decoder thread to exit (set by `Drop`).
     stop: AtomicBool,
     tap: AnalysisTap,
+
+    // --- ReplayGain (Phase 4 M2) ---
+    //
+    // The audible track's tags, republished at each boundary like the duration,
+    // and the listener's setting. The callback turns the two into a gain every
+    // block, after the tap (tasks/phase-4.md decisions 8-10).
+    /// Track gain, track peak, album gain, album peak, as f32 bits; NaN = absent.
+    replay_gain: [AtomicU32; 4],
+    replay_gain_mode: AtomicU8,
+    replay_gain_preamp_db: AtomicU32,
+    replay_gain_prevent_clipping: AtomicBool,
 }
 
 impl Shared {
     fn volume(&self) -> f32 {
         f32::from_bits(self.volume.load(Ordering::Relaxed))
+    }
+
+    fn store_replay_gain(&self, tags: &ReplayGainTags) {
+        let values = [
+            tags.track_gain_db,
+            tags.track_peak,
+            tags.album_gain_db,
+            tags.album_peak,
+        ];
+        for (slot, value) in self.replay_gain.iter().zip(values) {
+            slot.store(value.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    fn replay_gain_tags(&self) -> ReplayGainTags {
+        let read = |i: usize| {
+            let v = f32::from_bits(self.replay_gain[i].load(Ordering::Relaxed));
+            (!v.is_nan()).then_some(v)
+        };
+        ReplayGainTags {
+            track_gain_db: read(0),
+            track_peak: read(1),
+            album_gain_db: read(2),
+            album_peak: read(3),
+        }
+    }
+
+    fn replay_gain_settings(&self) -> ReplayGainSettings {
+        ReplayGainSettings {
+            mode: match self.replay_gain_mode.load(Ordering::Relaxed) {
+                1 => ReplayGainMode::Track,
+                2 => ReplayGainMode::Album,
+                _ => ReplayGainMode::Off,
+            },
+            preamp_db: f32::from_bits(self.replay_gain_preamp_db.load(Ordering::Relaxed)),
+            prevent_clipping: self.replay_gain_prevent_clipping.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Volume times ReplayGain: the level the callback plays at, after the tap.
+    fn output_level(&self) -> f32 {
+        self.volume() * linear_gain(&self.replay_gain_settings(), &self.replay_gain_tags())
     }
 
     fn duration(&self) -> f64 {
@@ -177,6 +231,8 @@ struct Boundary {
     at_sample: u64,
     duration_seconds: f64,
     src_channels: u16,
+    /// The incoming track's ReplayGain tags, which take effect at this sample.
+    replay_gain: ReplayGainTags,
 }
 
 /// Samples the callback filters at a time.
@@ -317,7 +373,12 @@ impl Playback {
             primed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             tap: AnalysisTap::new(TAP_SAMPLES),
+            replay_gain: std::array::from_fn(|_| AtomicU32::new(f32::NAN.to_bits())),
+            replay_gain_mode: AtomicU8::new(0),
+            replay_gain_preamp_db: AtomicU32::new(0.0f32.to_bits()),
+            replay_gain_prevent_clipping: AtomicBool::new(true),
         });
+        shared.store_replay_gain(&track.replay_gain);
 
         let prime_target = (ring_samples as f64 * PREBUFFER_FRACTION) as usize;
         let next: NextSlot = Arc::new(Mutex::new(None));
@@ -493,6 +554,32 @@ impl Playback {
 
     pub fn volume(&self) -> f32 {
         self.shared.volume()
+    }
+
+    /// The listener's ReplayGain setting (Phase 4 M2). Takes effect on the track
+    /// already playing, within one callback block.
+    pub fn set_replay_gain(&self, settings: ReplayGainSettings) {
+        let mode = match settings.mode {
+            ReplayGainMode::Off => 0,
+            ReplayGainMode::Track => 1,
+            ReplayGainMode::Album => 2,
+        };
+        self.shared.replay_gain_mode.store(mode, Ordering::Relaxed);
+        self.shared
+            .replay_gain_preamp_db
+            .store(settings.preamp_db.to_bits(), Ordering::Relaxed);
+        self.shared
+            .replay_gain_prevent_clipping
+            .store(settings.prevent_clipping, Ordering::Relaxed);
+    }
+
+    /// The gain ReplayGain is applying to the audible track right now, as a linear
+    /// factor (1.0 when off or untagged). For display and for checks.
+    pub fn replay_gain_level(&self) -> f32 {
+        linear_gain(
+            &self.shared.replay_gain_settings(),
+            &self.shared.replay_gain_tags(),
+        )
     }
 
     /// Moves the EQ's sliders (M8).
@@ -750,6 +837,7 @@ struct Track {
     shape: ChannelShape,
     /// `0.0` when the container states no length.
     duration_seconds: f64,
+    replay_gain: ReplayGainTags,
 }
 
 /// Opens `source` and builds everything needed to play it on a device of
@@ -773,6 +861,7 @@ fn open_track(
     let resampler = StreamingResampler::new(src_channels, decoder.sample_rate(), out_rate)?;
     Ok(Track {
         duration_seconds: decoder.duration_seconds().unwrap_or(0.0),
+        replay_gain: decoder.replay_gain(),
         decoder,
         resampler,
         shape: ChannelShape {
@@ -933,6 +1022,7 @@ fn decoder_loop(
                             at_sample: pushed_total as u64,
                             duration_seconds: opened.duration_seconds,
                             src_channels: opened.shape.src_channels,
+                            replay_gain: opened.replay_gain,
                         };
                         if boundaries.push(boundary).is_err() {
                             // Only reachable with more tracks in flight than
@@ -1035,6 +1125,7 @@ fn publish_track(shared: &Shared, boundary: &Boundary) {
     shared
         .src_channels
         .store(u32::from(boundary.src_channels), Ordering::Relaxed);
+    shared.store_replay_gain(&boundary.replay_gain);
     // A hand-off is the opposite of an ending, whatever the callback may have
     // latched while the ring ran dry across the seam.
     shared.finished.store(false, Ordering::Relaxed);
@@ -1110,6 +1201,11 @@ where
     // atomic; it exists to be compared against `Boundary::at_sample`, which
     // the decoder measures the same way from the other end.
     let mut consumed_total = 0u64;
+    // The output level the last block ended on, so the next one ramps from it
+    // rather than stepping: a volume drag, a ReplayGain setting change and a seam
+    // between two differently-gained tracks all change it (Phase 4 decision 9).
+    // NaN until the first block, which starts at its target.
+    let mut last_level = f32::NAN;
 
     device
         .build_output_stream(
@@ -1192,7 +1288,18 @@ where
                     return;
                 }
 
-                let volume = shared.volume();
+                let target = shared.output_level();
+                let from = if last_level.is_nan() {
+                    target
+                } else {
+                    last_level
+                };
+                let level = Ramp {
+                    from,
+                    to: target,
+                    len: data.len(),
+                };
+                last_level = target;
                 let available = consumer.slots();
                 // The ring is already in the device's shape, so this is a copy
                 // and a gain -- whole output frames only, since a partial frame
@@ -1216,7 +1323,7 @@ where
                             &mut scratch,
                             &mut eq,
                             &shared.tap,
-                            volume,
+                            level,
                             convert,
                         );
                         if usable > split {
@@ -1227,7 +1334,7 @@ where
                                 &mut scratch,
                                 &mut eq,
                                 &shared.tap,
-                                volume,
+                                level,
                                 convert,
                             );
                         }
@@ -1312,8 +1419,26 @@ where
     }
 }
 
+/// A level that moves linearly across one callback block of `len` samples.
+#[derive(Clone, Copy)]
+struct Ramp {
+    from: f32,
+    to: f32,
+    len: usize,
+}
+
+impl Ramp {
+    /// The level at sample `i` of the block.
+    fn at(&self, i: usize) -> f32 {
+        if self.from == self.to || self.len == 0 {
+            return self.to;
+        }
+        self.from + (self.to - self.from) * (i as f32 / self.len as f32)
+    }
+}
+
 /// Plays `src` -- audio straight off the ring -- into `data[at..]`: EQ, then
-/// the tap, then the volume.
+/// the tap, then the output level (volume times ReplayGain).
 ///
 /// The order is the whole of M8 decision 2. The EQ is part of what the player
 /// produces, so the tap holds it and every meter measures it; the volume is
@@ -1328,7 +1453,7 @@ fn play_samples<T>(
     scratch: &mut [f32],
     eq: &mut EqProcessor,
     tap: &AnalysisTap,
-    volume: f32,
+    level: Ramp,
     convert: fn(f32) -> T,
 ) where
     T: cpal::SizedSample,
@@ -1339,13 +1464,36 @@ fn play_samples<T>(
         let block = &mut scratch[..n];
         block.copy_from_slice(&src[done..done + n]);
         eq.process(block);
-        for (out, sample) in data[at + done..at + done + n].iter_mut().zip(block.iter()) {
-            *out = convert(sample * volume);
+        let start = at + done;
+        for (i, (out, sample)) in data[start..start + n]
+            .iter_mut()
+            .zip(block.iter())
+            .enumerate()
+        {
+            *out = convert(sample * level.at(start + i));
         }
         // The scope shows what was played, which since M3 means the output's
         // channel layout rather than the source's -- and since M8, the audio as
         // the EQ left it.
         tap.push(block);
         done += n;
+    }
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    /// The output level ramps across a block rather than stepping (Phase 4
+    /// decision 9): a volume drag, a ReplayGain change and a seam between two
+    /// differently-gained tracks would otherwise each click.
+    #[test]
+    fn a_level_change_ramps_across_the_block() {
+        let ramp = Ramp { from: 1.0, to: 0.5, len: 100 };
+        assert_eq!(ramp.at(0), 1.0);
+        assert!((ramp.at(50) - 0.75).abs() < 1e-6);
+        assert!(ramp.at(99) > 0.5 && ramp.at(99) < 0.51);
+        let steady = Ramp { from: 0.3, to: 0.3, len: 100 };
+        assert_eq!(steady.at(42), 0.3);
     }
 }

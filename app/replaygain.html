@@ -1,0 +1,31 @@
+<!doctype html>
+<!--
+  Dev-only harness for Phase 4 M2 (ReplayGain) on the web shell. Served at
+  /replaygain.html by `npm run dev`; not in vite's build inputs, so it never ships.
+  The native counterparts are the unit tests in player-core's replaygain.rs and
+  tags.rs.
+
+  What only this side can check: that the worklet's TypeScript copy of the gain
+  arithmetic (replayGainMath.ts) agrees with player-core's, that the tags reach
+  the worklet through the shared buffer, and that the gain switches at a gapless
+  seam rather than when the worker opened the next track.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>replaygain smoke</title>
+    <style>
+      body { background: #14161a; color: #dfe3ea; font: 13px/1.6 ui-monospace, monospace; padding: 24px; }
+      button { font: inherit; padding: 6px 10px; background: #1d2027; color: inherit; border: 1px solid #333842; border-radius: 4px; }
+      pre { white-space: pre-wrap; }
+      .note { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <p>Holds the web shell's ReplayGain to player-core's, through the real engine.</p>
+    <p class="note">Plays two short generated tones at zero volume, so it makes no sound. Takes about ten seconds.</p>
+    <button id="run">Run</button>
+    <pre id="out"></pre>
+    <script type="module" src="/src/replayGainSmoke.ts"></script>
+  </body>
+</html>

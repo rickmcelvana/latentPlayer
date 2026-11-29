@@ -17,6 +17,7 @@ import {
 import { Equalizer } from "./Equalizer";
 import { Goniometer } from "./Goniometer";
 import { LibraryPanel } from "./LibraryPanel";
+import { setReplayGain, stored as storedReplayGain, type ReplayGainMode } from "./replayGain";
 import { onMediaControl, setMediaPlayback, setNowPlaying, type MediaControl } from "./mediaSession";
 import { Loudness } from "./Loudness";
 import { Musical } from "./Musical";
@@ -35,6 +36,7 @@ const EMPTY: TransportState = {
   finished: false,
   trackIndex: 0,
   buffering: false,
+  replayGainDb: 0,
 };
 
 /// How often the scrobble tracker is told where playback is (M4).
@@ -51,6 +53,12 @@ const RESTART_AFTER_SECONDS = 3;
 
 /// localStorage key for the Studio section's open state.
 const STUDIO_OPEN_KEY = "latentPlayer.studioOpen";
+
+/// A gain for display: "-7.3 dB", "+1.0 dB", "0.0 dB".
+function formatDb(db: number): string {
+  if (!Number.isFinite(db) || Math.abs(db) < 0.05) return "0.0 dB";
+  return `${db > 0 ? "+" : "−"}${Math.abs(db).toFixed(1)} dB`;
+}
 
 /// mm:ss. Negative/NaN durations collapse to 0:00 rather than rendering
 /// "NaN:NaN" while nothing is loaded.
@@ -80,6 +88,14 @@ function App() {
   // play position mid-drag.
   const [scrubbing, setScrubbing] = useState<number | null>(null);
   const [serverConnected, setServerConnected] = useState(false);
+  // ReplayGain's mode (Phase 4 M2). The engine is told once at startup -- a fresh
+  // desktop process and a fresh web worker both start Off -- and on every change.
+  const [replayGainMode, setReplayGainMode] = useState<ReplayGainMode>(
+    () => storedReplayGain().mode,
+  );
+  useEffect(() => {
+    void setReplayGain(storedReplayGain()).catch((e) => setError(String(e)));
+  }, []);
   // Whether the Studio section is open, remembered across sessions: an engineer
   // who opened it once should not have to open it every time.
   const [studioOpen, setStudioOpen] = useState(
@@ -489,6 +505,28 @@ function App() {
         </div>
 
         <div className="volume">
+          <label htmlFor="replay-gain" title="ReplayGain: level tracks or albums by their tags">
+            Level
+          </label>
+          <select
+            id="replay-gain"
+            value={replayGainMode}
+            title="ReplayGain: level tracks or albums by their tags. Applied after the meters."
+            onChange={(e) => {
+              const mode = e.target.value as ReplayGainMode;
+              setReplayGainMode(mode);
+              void setReplayGain({ ...storedReplayGain(), mode }).catch((err) => setError(String(err)));
+            }}
+          >
+            <option value="off">Off</option>
+            <option value="track">Track</option>
+            <option value="album">Album</option>
+          </select>
+          {replayGainMode !== "off" && loaded && (
+            <span className="replay-gain-db" title="Gain ReplayGain is applying to this track">
+              {formatDb(state.replayGainDb)}
+            </span>
+          )}
           <label htmlFor="volume">Volume</label>
           <input
             id="volume"

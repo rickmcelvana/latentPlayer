@@ -142,18 +142,49 @@ export const CONTROL = {
   /// underneath, so a slider moved mid-copy can never leave half of one curve
   /// and half of another running.
   eqGeneration: 23,
+
+  // --- ReplayGain (Phase 4 M2; tasks/phase-4.md decisions 8-10) ---
+  //
+  // Float32 values, read and written through `controlFloat` -- the same bytes as
+  // `control`, viewed as floats. The audible track's four tags are republished by
+  // the worklet at each boundary, like `totalFrames`; the setting is written by
+  // the main thread; the worklet computes the gain from both every block and
+  // reports what it applied.
+  /// Track gain dB, track peak, album gain dB, album peak. NaN = absent.
+  replayGainTrackGain: 25,
+  replayGainTrackPeak: 26,
+  replayGainAlbumGain: 27,
+  replayGainAlbumPeak: 28,
+  /// The setting: mode (0 off, 1 track, 2 album), preamp dB, clipping protection
+  /// (0 or 1). Floats like the rest, so one view covers the whole region.
+  replayGainMode: 29,
+  replayGainPreamp: 30,
+  replayGainPreventClipping: 31,
+  /// The linear gain the worklet applied in its last block, for display.
+  replayGainApplied: 32,
 } as const;
+
+/// The ReplayGain slots in tag order, for copying a boundary record's four values.
+export const REPLAY_GAIN_TAG_SLOTS = [
+  CONTROL.replayGainTrackGain,
+  CONTROL.replayGainTrackPeak,
+  CONTROL.replayGainAlbumGain,
+  CONTROL.replayGainAlbumPeak,
+] as const;
 
 /// Where the boundary records start, and how many there can be at once. One
 /// pending hand-off is the realistic maximum -- the UI only queues a single
 /// track ahead -- so four is slack for tracks shorter than the ring.
-export const BOUNDARY_BASE = 24;
+export const BOUNDARY_BASE = 34;
 export const BOUNDARY_SLOTS = 4;
 /// Per record: the value of `writtenFrames` at the incoming track's first
-/// frame, and that track's length in output frames.
-export const BOUNDARY_FIELDS = 2;
+/// frame, that track's length in output frames, and its four ReplayGain tags
+/// (floats, through `controlFloat`; NaN = absent), which take effect at the
+/// same frame (Phase 4 decision 9).
+export const BOUNDARY_FIELDS = 6;
 export const BOUNDARY_AT = 0;
 export const BOUNDARY_TOTAL_FRAMES = 1;
+export const BOUNDARY_REPLAY_GAIN = 2;
 
 /// Rounded up past the last field so the float regions start 8-byte aligned.
 export const CONTROL_INTS = BOUNDARY_BASE + BOUNDARY_SLOTS * BOUNDARY_FIELDS;
@@ -266,6 +297,9 @@ export const EQ_MAX_GAIN_DB = 12;
 
 export interface AudioViews {
   control: Int32Array;
+  /// The same bytes as `control`, as floats: the ReplayGain slots and the
+  /// boundary records' tags are read and written through this.
+  controlFloat: Float32Array;
   /// Interleaved PCM waiting to be played, in the output's shape.
   ring: Float32Array;
   /// Recently played interleaved samples: the scope draws it, the worker's
@@ -324,6 +358,13 @@ export function createAudioSab(channels: number, sampleRate: number): SharedArra
   views.meters.fill(LOUDNESS_FLOOR_LUFS);
   views.meters[METER.truePeakDb] = TRUE_PEAK_FLOOR_DB;
   views.meters[METER.correlation] = 0;
+  // No tags until a track says otherwise, ReplayGain off, protection on, and an
+  // applied gain of exactly one (Phase 4 M2).
+  for (const slot of REPLAY_GAIN_TAG_SLOTS) views.controlFloat[slot] = NaN;
+  views.controlFloat[CONTROL.replayGainMode] = 0;
+  views.controlFloat[CONTROL.replayGainPreamp] = 0;
+  views.controlFloat[CONTROL.replayGainPreventClipping] = 1;
+  views.controlFloat[CONTROL.replayGainApplied] = 1;
   return sab;
 }
 
@@ -353,6 +394,7 @@ export function audioViews(sab: SharedArrayBuffer): AudioViews {
   );
   return {
     control,
+    controlFloat: new Float32Array(sab, 0, CONTROL_INTS),
     ring,
     scope,
     spectrum,

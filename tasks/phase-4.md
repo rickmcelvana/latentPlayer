@@ -89,3 +89,65 @@ cover included; and whether Chrome accepts the silent-element trick (decision 7)
 media-key routing on the web. The trick is the least certain piece of the milestone. If
 Chrome ignores a silent element, the fallback is a very low-level signal instead of
 digital silence.
+
+## M2 decisions -- ReplayGain
+
+8. **Applied after the analysis tap, like the volume.** ReplayGain is a playback level,
+   not part of what the player produces, so it joins the volume on the far side of the tap
+   (M8 decision 2's rule). The meters keep measuring the file: an engineer checking a
+   master's LUFS reads the master, not the master minus nine decibels.
+9. **The gain changes at the seam, so the tags ride the boundary.** In a gapless hand-off
+   the next track is already in the ring, so a gain changed when the decoder opened it
+   would land up to two seconds early. Each track's four ReplayGain values travel in its
+   `Boundary` record (natively) and its boundary slot in the shared buffer (on the web),
+   and the output stage switches when the track's first sample reaches the device. It
+   switches one callback block late at most (about 10ms natively, 3ms on the web), and
+   the gain is ramped across a block, so neither a seam nor a setting change clicks.
+10. **The output stage computes the gain from the tags and the setting.** The tags are
+    per track; the setting (off, track, album; preamp; clipping protection) is the
+    listener's, and changing it applies to the track already playing. The arithmetic
+    lives in `player-core::replaygain`. On the web the worklet mirrors it, as
+    `eqFilter.ts` mirrors the EQ, and a smoke page holds the two to each other.
+11. **Tags only, in this milestone.** Symphonia already maps ID3 `TXXX`, Vorbis comments,
+    APE and iTunes freeform atoms onto its `ReplayGain*` tags, which covers almost every
+    tagged file. An untagged file plays at its own level. Measuring untagged files, which
+    means decoding every one of them in the background, is its own milestone (M2b),
+    because it is a scan rather than a playback feature. A server track carries its tags
+    in the file, unless the server transcodes it.
+12. **Track or album mode with the other as fallback, clipping protection on, preamp 0dB,
+    and off by default.** Off by default because it changes how loud everything already
+    sounds. Clipping protection limits the gain to `1 / peak` when the tags carry a peak.
+    The UI offers the mode only, beside the volume; preamp and clipping protection are in
+    the settings type, ready for a control later.
+
+## M2 -- done and user-confirmed (2026-11-29)
+
+The user's listen: "Works and sounds right." No clicks at seams or setting changes, which
+is what no readback here could hear.
+
+`player-core::replaygain` is the tags, the setting and `linear_gain`; `tags.rs` and
+`StreamingDecoder` both read the tags off the probe they already made (Symphonia maps
+ID3 `TXXX`, Vorbis comments, APE and iTunes atoms onto its `ReplayGain*` tags, so no
+format needed code of its own). Natively the tags ride `Boundary`, `publish_track` makes
+them the audible track's, and the callback multiplies by volume times gain, *after* the
+tap. On the web they ride the boundary record in the shared buffer (`BOUNDARY_FIELDS` 2 to
+6, read through a new float view of the control block), the worklet republishes them at
+the seam and applies `replayGainMath.ts`'s mirror after its tap write. The setting is
+held across tracks by the Tauri state and by the worker, as the EQ is, and remembered in
+localStorage by `replayGain.ts`. One select beside the volume (Off/Track/Album) and the
+applied gain beside it.
+
+Both output stages now **ramp** their level across a block instead of stepping, so the
+existing volume control lost its zipper noise as a side effect.
+
+Verified: 8 new Rust tests (`replaygain.rs`, the `TXXX` round trip through both
+`read_tags` and the decoder in `tags.rs`, the ramp in `playback.rs`); **8/8 at
+`/replaygain.html`**: the TypeScript mirror against the Rust across 180 cases, worst
+relative difference 1.6e-7; the tap's peak still the file's 0.500 under -3dB of gain; the
+gain held at -3dB with the next track already open, and switched to -9dB 0.03s past the
+seam. The same sequence was then run against the **desktop engine** through WebView2's
+debug port with two tagged tones: -3dB through the whole of the first track, -9dB from the
+first poll of the second, and Off applying mid-track.
+
+What needs a person: listening. Clicks at a seam or a setting change, and whether "Level"
+reads as the right name for it.

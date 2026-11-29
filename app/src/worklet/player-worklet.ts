@@ -31,6 +31,8 @@ import {
   BOUNDARY_AT,
   BOUNDARY_BASE,
   BOUNDARY_FIELDS,
+  BOUNDARY_REPLAY_GAIN,
+  REPLAY_GAIN_TAG_SLOTS,
   BOUNDARY_SLOTS,
   BOUNDARY_TOTAL_FRAMES,
   CONTROL,
@@ -40,11 +42,18 @@ import {
   framesUntil,
 } from "../audioSab";
 import { EqFilter } from "../eqFilter";
+import { linearGain } from "../replayGainMath";
 
 const BLOCK_FRAMES = 128;
 
 class PlayerWorklet extends AudioWorkletProcessor {
   private control: Int32Array;
+  /// The same bytes as `control`, as floats: the ReplayGain slots (Phase 4 M2).
+  private controlFloat: Float32Array;
+  /// The ReplayGain level the last block ended on, so the next one ramps from it
+  /// rather than stepping -- at a seam between two differently-gained tracks, or
+  /// when the setting changes (Phase 4 decision 9). NaN until the first block.
+  private lastGain = NaN;
   private ring: Float32Array;
   private scope: Float32Array;
   private ringFrames: number;
@@ -68,6 +77,7 @@ class PlayerWorklet extends AudioWorkletProcessor {
     const { sab } = options.processorOptions as { sab: SharedArrayBuffer };
     const views = audioViews(sab);
     this.control = views.control;
+    this.controlFloat = views.controlFloat;
     this.ring = views.ring;
     this.scope = views.scope;
     this.ringFrames = views.ringFrames;
@@ -198,6 +208,11 @@ class PlayerWorklet extends AudioWorkletProcessor {
       scopeIndex += this.channels;
     }
 
+    // ReplayGain, after the tap above has taken its copy (Phase 4 decision 8):
+    // the meters measure the file, and only the output is levelled. Like the
+    // volume on the GainNode behind this node, it is a monitoring level.
+    this.applyReplayGain(output);
+
     Atomics.store(c, CONTROL.scopeIndex, scopeIndex & SCOPE_MASK);
     Atomics.store(
       c,
@@ -237,6 +252,32 @@ class PlayerWorklet extends AudioWorkletProcessor {
     return true;
   }
 
+  /// Multiplies the block by the audible track's ReplayGain, ramped from the level
+  /// the last block ended on. `linearGain` mirrors replaygain.rs.
+  private applyReplayGain(output: Float32Array[]): void {
+    const f = this.controlFloat;
+    const target = linearGain(
+      f[CONTROL.replayGainMode],
+      f[CONTROL.replayGainPreamp],
+      f[CONTROL.replayGainPreventClipping] === 1,
+      f[CONTROL.replayGainTrackGain],
+      f[CONTROL.replayGainTrackPeak],
+      f[CONTROL.replayGainAlbumGain],
+      f[CONTROL.replayGainAlbumPeak],
+    );
+    const from = Number.isNaN(this.lastGain) ? target : this.lastGain;
+    this.lastGain = target;
+    f[CONTROL.replayGainApplied] = target;
+    if (from === 1 && target === 1) return;
+    const step = (target - from) / BLOCK_FRAMES;
+    for (let ch = 0; ch < output.length; ch++) {
+      const samples = output[ch];
+      for (let frame = 0; frame < BLOCK_FRAMES; frame++) {
+        samples[frame] *= from + step * frame;
+      }
+    }
+  }
+
   /// Track changes land here rather than when the worker opened the file:
   /// this is the moment the new track's first frame reaches the output.
   /// Noticing it a block late costs nothing, because the position is derived
@@ -254,6 +295,10 @@ class PlayerWorklet extends AudioWorkletProcessor {
 
       Atomics.store(c, CONTROL.positionFrames, framesUntil(consumed, at));
       Atomics.store(c, CONTROL.totalFrames, c[base + BOUNDARY_TOTAL_FRAMES]);
+      // The incoming track's ReplayGain tags take effect with its first frame.
+      for (let i = 0; i < REPLAY_GAIN_TAG_SLOTS.length; i++) {
+        this.controlFloat[REPLAY_GAIN_TAG_SLOTS[i]] = this.controlFloat[base + BOUNDARY_REPLAY_GAIN + i];
+      }
       // A hand-off is the opposite of an ending, whatever may have been
       // latched while the ring ran dry across the seam.
       Atomics.store(c, CONTROL.finished, 0);

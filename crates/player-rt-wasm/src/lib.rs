@@ -213,6 +213,22 @@ impl WasmDecoder {
         self.inner.duration_seconds().unwrap_or(0.0)
     }
 
+    /// The track's ReplayGain tags (Phase 4 M2): track gain dB, track peak, album
+    /// gain dB, album peak, with NaN for each value the file does not carry. The
+    /// worker passes them through the boundary record to the worklet.
+    #[wasm_bindgen(getter)]
+    pub fn replay_gain(&self) -> Vec<f32> {
+        let tags = self.inner.replay_gain();
+        [
+            tags.track_gain_db,
+            tags.track_peak,
+            tags.album_gain_db,
+            tags.album_peak,
+        ]
+        .map(|v| v.unwrap_or(f32::NAN))
+        .to_vec()
+    }
+
     /// True once every sample has been handed over.
     #[wasm_bindgen(getter)]
     pub fn is_finished(&self) -> bool {
@@ -1346,4 +1362,31 @@ fn subsonic_failure_json(error: &player_core::subsonic::SubsonicError) -> serde_
             "failure": failure_kind_name(error),
         },
     })
+}
+
+/// `player_core::replaygain::linear_gain`, for `/replaygain.html` to hold the
+/// worklet's TypeScript mirror (`app/src/replayGain.ts`) to the Rust (Phase 4 M2).
+/// `mode`: 0 off, 1 track, 2 album. `tags`: the four values `replay_gain` returns.
+#[wasm_bindgen]
+pub fn replay_gain_linear(mode: u8, preamp_db: f32, prevent_clipping: bool, tags: &[f32]) -> f32 {
+    use player_core::replaygain::{
+        linear_gain, ReplayGainMode, ReplayGainSettings, ReplayGainTags,
+    };
+    let value = |i: usize| tags.get(i).copied().filter(|v| !v.is_nan());
+    let settings = ReplayGainSettings {
+        mode: match mode {
+            1 => ReplayGainMode::Track,
+            2 => ReplayGainMode::Album,
+            _ => ReplayGainMode::Off,
+        },
+        preamp_db,
+        prevent_clipping,
+    };
+    let tags = ReplayGainTags {
+        track_gain_db: value(0),
+        track_peak: value(1),
+        album_gain_db: value(2),
+        album_peak: value(3),
+    };
+    linear_gain(&settings, &tags)
 }

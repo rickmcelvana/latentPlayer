@@ -17,6 +17,7 @@ use servers::SharedServer;
 
 use player_core::eq::{self, EqSettings, BAND_FREQUENCIES, EQ_BANDS};
 use player_core::library::{Library, LibraryTrack, Playlist, ScanSummary};
+use player_core::replaygain::ReplayGainSettings;
 use player_core::{LocalFile, Playback};
 use player_render::{GainSetting, Musical, VisualFrame, VisualKind};
 use tauri::Manager;
@@ -209,6 +210,10 @@ type SharedPlayback = Arc<Mutex<Option<Playback>>>;
 /// This is the source of truth; `load_file` hands it to each new engine.
 type SharedEq = Arc<Mutex<EqSettings>>;
 
+/// The listener's ReplayGain setting (Phase 4 M2), held here for the same reason
+/// as the EQ: each track gets a fresh `Playback`, and the setting is set once.
+type SharedReplayGain = Arc<Mutex<ReplayGainSettings>>;
+
 /// The rate the EQ's curve is drawn for when nothing is open. The filters are
 /// designed for the *output* device's rate, which is only known once a stream
 /// exists; 48kHz is the usual answer and the curve is redrawn against the real
@@ -255,6 +260,9 @@ struct TransportState {
     /// is the difference between "slow" and "broken", and until M5 the two were
     /// the same picture: `playing`, with the position held and nothing said.
     buffering: bool,
+    /// The gain ReplayGain is applying to the audible track, in dB (0 when off or
+    /// untagged). Display only: it acts after the meters (Phase 4 decision 8).
+    replay_gain_db: f32,
 }
 
 impl TransportState {
@@ -266,6 +274,7 @@ impl TransportState {
             volume: playback.volume(),
             finished: playback.is_finished(),
             buffering: playback.is_buffering(),
+            replay_gain_db: 20.0 * playback.replay_gain_level().log10(),
             track_index: playback.track_index(),
         }
     }
@@ -280,6 +289,7 @@ impl TransportState {
             finished: false,
             track_index: 0,
             buffering: false,
+            replay_gain_db: 0.0,
         }
     }
 }
@@ -289,6 +299,7 @@ fn load_file(
     path: String,
     state: tauri::State<SharedPlayback>,
     eq: tauri::State<SharedEq>,
+    replay_gain: tauri::State<SharedReplayGain>,
 ) -> Result<TransportState, String> {
     // Streaming since Phase 1 M2: this returns once the decoder thread has a
     // prebuffer's worth of audio ready, not once the whole file is decoded.
@@ -296,6 +307,7 @@ fn load_file(
     // Before the first sample plays: a new engine starts flat, and the listener
     // set their EQ once, not once per track.
     playback.set_eq(*eq.lock().unwrap());
+    playback.set_replay_gain(*replay_gain.lock().unwrap());
     playback.play();
     let transport = TransportState::read(&playback);
     *state.lock().unwrap() = Some(playback);
@@ -434,16 +446,19 @@ async fn load_server_track(
     suffix: String,
     state: tauri::State<'_, SharedPlayback>,
     eq: tauri::State<'_, SharedEq>,
+    replay_gain: tauri::State<'_, SharedReplayGain>,
     server: tauri::State<'_, SharedServer>,
 ) -> Result<TransportState, String> {
     let source = servers::track_source(&server, &id, &suffix)?;
     let settings = *eq.lock().unwrap();
+    let gain = *replay_gain.lock().unwrap();
     // On the blocking pool: `Playback::open` reaches the network now (the first
     // range request happens before it returns, so a bad track is an error here
     // rather than silence later), and the main thread may not wait for that.
     let playback = tauri::async_runtime::spawn_blocking(move || {
         let playback = Playback::open(Box::new(source)).map_err(|e| e.to_string())?;
         playback.set_eq(settings);
+        playback.set_replay_gain(gain);
         playback.play();
         Ok::<_, String>(playback)
     })
@@ -1062,6 +1077,20 @@ fn seek(seconds: f64, state: tauri::State<SharedPlayback>) -> TransportState {
     }
 }
 
+/// The listener's ReplayGain setting (Phase 4 M2): kept for every track to come,
+/// and applied to the one playing now.
+#[tauri::command]
+fn set_replay_gain(
+    settings: ReplayGainSettings,
+    state: tauri::State<SharedPlayback>,
+    replay_gain: tauri::State<SharedReplayGain>,
+) {
+    *replay_gain.lock().unwrap() = settings;
+    if let Some(playback) = state.lock().unwrap().as_ref() {
+        playback.set_replay_gain(settings);
+    }
+}
+
 #[tauri::command]
 fn set_volume(volume: f32, state: tauri::State<SharedPlayback>) {
     if let Some(playback) = state.lock().unwrap().as_ref() {
@@ -1218,6 +1247,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(SharedPlayback::default())
         .manage(SharedEq::new(Mutex::new(EqSettings::flat())))
+        .manage(SharedReplayGain::default())
         .invoke_handler(tauri::generate_handler![
             load_file,
             set_next,
@@ -1226,6 +1256,7 @@ pub fn run() {
             transport,
             seek,
             set_volume,
+            set_replay_gain,
             eq_state,
             set_eq,
             spectrum,
