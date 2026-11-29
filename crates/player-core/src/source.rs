@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use symphonia::core::io::MediaSource;
 
 use crate::error::PlayerError;
+use crate::replaygain::ReplayGainTags;
 
 /// A source of encoded audio bytes the player can decode. `open()` hands
 /// back a Symphonia `MediaSource` rather than raw bytes so large local files
@@ -20,6 +21,33 @@ pub trait PlaybackSource: Send {
     /// disambiguated from their contents alone.
     fn extension_hint(&self) -> Option<&str> {
         None
+    }
+
+    /// A measured ReplayGain to use when the file itself carries no gain tag
+    /// (Phase 4 M2b). `StreamingDecoder::open` merges it under the file's own tags,
+    /// so the file always wins. None for an ordinary source.
+    fn replay_gain_fallback(&self) -> Option<ReplayGainTags> {
+        None
+    }
+}
+
+/// Any source, plus the ReplayGain the library measured for it (Phase 4 M2b).
+pub struct MeasuredSource {
+    pub inner: Box<dyn PlaybackSource>,
+    pub measured: ReplayGainTags,
+}
+
+impl PlaybackSource for MeasuredSource {
+    fn open(&self) -> Result<Box<dyn MediaSource>, PlayerError> {
+        self.inner.open()
+    }
+
+    fn extension_hint(&self) -> Option<&str> {
+        self.inner.extension_hint()
+    }
+
+    fn replay_gain_fallback(&self) -> Option<ReplayGainTags> {
+        Some(self.measured)
     }
 }
 

@@ -28,8 +28,13 @@ import {
   type LibraryFolder,
   type LibraryPlaylist,
   type LibraryTrack,
+  loudnessProgress,
+  measureLibrary,
 } from "./library";
 import type { PlaylistTrack } from "./playlist";
+
+/// How often the loudness measurer's progress is read while it runs.
+const LOUDNESS_POLL_MS = 2000;
 
 interface LibraryPanelProps {
   /// Replaces the queue with `tracks` and starts playing at `index`. Clicking
@@ -77,6 +82,36 @@ export function LibraryPanel({
 
   useEffect(() => {
     refresh().catch((e) => setError(String(e)));
+  }, [refresh]);
+
+  // Loudness measurement for ReplayGain (Phase 4 M2b), running in the background
+  // on both shells. Polled rather than pushed: it moves a file every second or
+  // so, and a poll that stops once everything is known costs nothing after.
+  // The rows are re-read as it advances, so a click picks up a fresh measurement.
+  const [loudness, setLoudness] = useState<{ known: number; total: number } | null>(null);
+  useEffect(() => {
+    void measureLibrary();
+    let stopped = false;
+    let lastKnown = -1;
+    const tick = async () => {
+      try {
+        const progress = await loudnessProgress();
+        if (stopped) return;
+        setLoudness(progress);
+        if (progress.known !== lastKnown) {
+          lastKnown = progress.known;
+          void refresh();
+        }
+      } catch {
+        // A failed poll leaves the line as it was; the next one may succeed.
+      }
+    };
+    void tick();
+    const id = setInterval(() => void tick(), LOUDNESS_POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+    };
   }, [refresh]);
 
   // Recomputed only when the rows or the query change -- a library of tens of
@@ -349,6 +384,11 @@ export function LibraryPanel({
           )}
 
           {status && <p className="library-status">{status}</p>}
+          {loudness && loudness.known < loudness.total && (
+            <p className="library-status" title="For ReplayGain: files without gain tags are measured in the background">
+              Measuring loudness: {loudness.known} of {loudness.total}
+            </p>
+          )}
           {error && <p className="error">{error}</p>}
 
           {rows.length === 0 && !scanning && (

@@ -5,6 +5,7 @@
 //! window's raw handle. Proves the same Rust render code that will later
 //! target a browser canvas (`player-rt-wasm`) also runs natively.
 
+mod measure;
 mod media;
 mod servers;
 
@@ -297,13 +298,15 @@ impl TransportState {
 #[tauri::command]
 fn load_file(
     path: String,
+    measured: Option<measure::MeasuredGain>,
     state: tauri::State<SharedPlayback>,
     eq: tauri::State<SharedEq>,
     replay_gain: tauri::State<SharedReplayGain>,
 ) -> Result<TransportState, String> {
     // Streaming since Phase 1 M2: this returns once the decoder thread has a
     // prebuffer's worth of audio ready, not once the whole file is decoded.
-    let playback = Playback::open(Box::new(LocalFile::new(path))).map_err(|e| e.to_string())?;
+    let source = measure::MeasuredGain::wrap(measured, Box::new(LocalFile::new(path)));
+    let playback = Playback::open(source).map_err(|e| e.to_string())?;
     // Before the first sample plays: a new engine starts flat, and the listener
     // set their EQ once, not once per track.
     playback.set_eq(*eq.lock().unwrap());
@@ -492,9 +495,16 @@ fn set_next_server_track(
 /// queued before. The engine holds one track of lookahead and no more; the
 /// playlist itself lives in the UI (see `Playback::set_next`).
 #[tauri::command]
-fn set_next(path: String, state: tauri::State<SharedPlayback>) {
+fn set_next(
+    path: String,
+    measured: Option<measure::MeasuredGain>,
+    state: tauri::State<SharedPlayback>,
+) {
     if let Some(playback) = state.lock().unwrap().as_ref() {
-        playback.set_next(Box::new(LocalFile::new(path)));
+        playback.set_next(measure::MeasuredGain::wrap(
+            measured,
+            Box::new(LocalFile::new(path)),
+        ));
     }
 }
 
@@ -520,17 +530,22 @@ fn clear_next(state: tauri::State<SharedPlayback>) {
 async fn scan_folder(
     path: String,
     state: tauri::State<'_, SharedLibrary>,
+    measurer: tauri::State<'_, measure::Measurer>,
 ) -> Result<ScanSummary, String> {
     let library = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        library
+    let scanning = Arc::clone(&library);
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        scanning
             .lock()
             .unwrap()
             .scan(&path)
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    // The new rows' loudness, in the background (Phase 4 M2b).
+    measure::start(library, &measurer);
+    Ok(summary)
 }
 
 /// Every row in the library. Sent whole rather than paged: a row is a couple
@@ -1295,6 +1310,7 @@ pub fn run() {
             servers::connect_server,
             servers::reconnect_server,
             servers::forget_server,
+            measure::loudness_progress,
             media::media_now_playing,
             media::media_playback
         ])
@@ -1342,7 +1358,12 @@ pub fn run() {
             // rather than at build time because only the running app knows
             // where that is (it depends on the bundle identifier and the OS).
             let data_dir = app.path().app_data_dir()?;
-            app.manage(SharedLibrary::new(Mutex::new(Library::open(&data_dir)?)));
+            let library = SharedLibrary::new(Mutex::new(Library::open(&data_dir)?));
+            app.manage(Arc::clone(&library));
+            // Whatever the last session left unmeasured (Phase 4 M2b).
+            let measurer = measure::Measurer::default();
+            measure::start(library, &measurer);
+            app.manage(measurer);
             app.manage(SharedPresetLibrary::new(Mutex::new(
                 player_render::milk::PresetLibrary::open(&data_dir)?,
             )));

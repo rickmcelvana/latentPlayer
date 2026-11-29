@@ -137,7 +137,10 @@ impl StreamingDecoder {
         // ReplayGain off the probe already made (Phase 4 M2). After everything
         // above, because reading the metadata log borrows the reader mutably.
         let mut format = format;
-        let replay_gain = ReplayGainTags::from_format(format.as_mut());
+        // A gain the file does not carry may have been measured for it (M2b); the
+        // file's own tags win whenever it has them.
+        let replay_gain =
+            ReplayGainTags::from_format(format.as_mut()).or_measured(source.replay_gain_fallback());
 
         Ok(Self {
             format,

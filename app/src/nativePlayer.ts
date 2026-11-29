@@ -9,6 +9,7 @@
 // picks files; it never touches audio data itself. Compare playerEngine.ts,
 // which is the equivalent adapter for the web build, where all of that runs
 // in the browser instead (§5's "Web audio I/O" note).
+import type { MeasuredGain } from "./playlist";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
@@ -59,14 +60,14 @@ export interface TransportState {
 }
 
 /// Decodes and starts playing the file at `path`.
-export async function loadFile(path: string): Promise<TransportState> {
-  return invoke<TransportState>("load_file", { path });
+export async function loadFile(path: string, measured?: MeasuredGain): Promise<TransportState> {
+  return invoke<TransportState>("load_file", { path, measured: measured ?? null });
 }
 
 /// Queues the track to play when the current one ends, replacing whatever was
 /// queued before. Mirrors `setNext` in playerEngine.ts.
-export async function setNext(path: string): Promise<void> {
-  return invoke("set_next", { path });
+export async function setNext(path: string, measured?: MeasuredGain): Promise<void> {
+  return invoke("set_next", { path, measured: measured ?? null });
 }
 
 /// Forgets any queued track, so the current one is the last.

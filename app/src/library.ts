@@ -12,7 +12,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "./isTauri";
-import type { PlaylistTrack, TrackMeta } from "./playlist";
+import type { MeasuredGain, PlaylistTrack, TrackMeta } from "./playlist";
 import { trackFromFile, trackFromPath } from "./playlist";
 import {
   allFolders,
@@ -22,12 +22,21 @@ import {
   deleteFolder,
   deletePlaylist as deletePlaylistWeb,
   hashHex,
+  putLoudness,
   putPlaylist,
   replaceFolder,
   type StoredFolder,
+  type StoredLoudness,
   type StoredTrack,
 } from "./libraryStore";
-import type { DoneResponse, ProgressResponse, ScanFile } from "./libraryWorker";
+import type {
+  DoneResponse,
+  MeasureDoneResponse,
+  MeasureRequest,
+  MeasuredResponse,
+  ProgressResponse,
+  ScanFile,
+} from "./libraryWorker";
 
 /// Extensions a scan will try. Kept in step with `AUDIO_EXTENSIONS` in
 /// crates/player-core/src/library.rs, so a folder scanned on the desktop and
@@ -68,6 +77,9 @@ export interface LibraryTrack {
   coverId: string | null;
   /// Desktop only: the path `LocalFile` opens.
   path: string | null;
+  /// What ReplayGain knows about the file (Phase 4 M2b): its own tags, a
+  /// measurement, or null while the background measurer has not reached it.
+  loudness: StoredLoudness | null;
 }
 
 export interface LibraryFolder {
@@ -228,7 +240,13 @@ export async function toPlaylistTrack(track: LibraryTrack): Promise<PlaylistTrac
   if (isTauri()) {
     if (!track.path) throw new Error(`"${track.fileName}" has no path`);
     const entry = trackFromPath(track.path);
-    return { ...entry, name: displayName(track), libraryId: track.id, meta: trackMeta(track) };
+    return {
+      ...entry,
+      name: displayName(track),
+      libraryId: track.id,
+      meta: trackMeta(track),
+      measured: measuredGain(track),
+    };
   }
 
   const stored = (await allTracks()).find((row) => row.id === track.id);
@@ -249,7 +267,102 @@ export async function toPlaylistTrack(track: LibraryTrack): Promise<PlaylistTrac
   if (!last) throw new Error(`"${track.fileName}" has no path inside its folder`);
   const file = await (await dir.getFileHandle(last)).getFile();
   const entry = trackFromFile(file);
-  return { ...entry, name: displayName(track), libraryId: track.id, meta: trackMeta(track) };
+  // Permission is granted now, which is what the web measurer waits for.
+  void measureLibrary();
+  return {
+    ...entry,
+    name: displayName(track),
+    libraryId: track.id,
+    meta: trackMeta(track),
+    measured: measuredGain(track),
+  };
+}
+
+/// A row's measured ReplayGain, for the engine to use when the file has no gain
+/// tag of its own (Phase 4 M2b).
+function measuredGain(track: LibraryTrack): MeasuredGain | undefined {
+  const loudness = track.loudness;
+  return loudness?.kind === "measured" ? { gainDb: loudness.gainDb, peak: loudness.peak } : undefined;
+}
+
+/// How far loudness measurement has got: rows whose loudness is known, of all rows.
+export async function loudnessProgress(): Promise<{ known: number; total: number }> {
+  if (isTauri()) return invoke<{ known: number; total: number }>("loudness_progress");
+  const rows = await allTracks();
+  return { known: rows.filter((row) => row.loudness).length, total: rows.length };
+}
+
+/// The web shell's loudness measurer (Phase 4 M2b). Natively the measurer is a
+/// thread in src-tauri that starts on its own; here the main thread has to drive
+/// it, because only the main thread can see whether a folder's permission is
+/// granted. Files are resolved here, decoded in the library worker, and recorded
+/// row by row. Rows in folders without permission are skipped until a later call
+/// -- `toPlaylistTrack` makes one whenever it has just been granted.
+let measuring: Promise<void> | null = null;
+
+export function measureLibrary(): Promise<void> {
+  if (isTauri()) return Promise.resolve();
+  measuring ??= runMeasure().finally(() => {
+    measuring = null;
+  });
+  return measuring;
+}
+
+/// Files handed to the worker at a time: enough to keep it busy, few enough that a
+/// forgotten folder or a closed tab costs little.
+const MEASURE_BATCH = 8;
+
+async function runMeasure(): Promise<void> {
+  const tried = new Set<string>();
+  let worker: Worker | null = null;
+  try {
+    for (;;) {
+      const rows = (await allTracks()).filter((row) => !row.loudness && !tried.has(row.id));
+      if (rows.length === 0) return;
+      const folderRows = await allFolders();
+      const granted = new Map<string, FileSystemDirectoryHandle>();
+      for (const folder of folderRows) {
+        if (folder.handle && (await folder.handle.queryPermission({ mode: "read" })) === "granted") {
+          granted.set(folder.id, folder.handle);
+        }
+      }
+      const batch: { id: string; file: File }[] = [];
+      for (const row of rows) {
+        if (batch.length >= MEASURE_BATCH) break;
+        tried.add(row.id);
+        const handle = granted.get(row.folderId);
+        if (!handle) continue;
+        try {
+          let dir = handle;
+          for (const segment of row.relativePath.slice(0, -1)) dir = await dir.getDirectoryHandle(segment);
+          const last = row.relativePath[row.relativePath.length - 1];
+          if (last) batch.push({ id: row.id, file: await (await dir.getFileHandle(last)).getFile() });
+        } catch {
+          // Moved or deleted since the scan; a rescan will drop the row.
+        }
+      }
+      if (batch.length === 0) {
+        if (rows.every((row) => tried.has(row.id))) return;
+        continue;
+      }
+      worker ??= new Worker(new URL("./libraryWorker.ts", import.meta.url), { type: "module" });
+      await measureBatch(worker, batch);
+    }
+  } finally {
+    worker?.terminate();
+  }
+}
+
+function measureBatch(worker: Worker, items: { id: string; file: File }[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const writes: Promise<void>[] = [];
+    worker.onmessage = (e: MessageEvent<MeasuredResponse | MeasureDoneResponse>) => {
+      if (e.data.type === "measured") writes.push(putLoudness(e.data.id, e.data.loudness));
+      else if (e.data.type === "measureDone") void Promise.all(writes).then(() => resolve(), reject);
+    };
+    worker.onerror = (event) => reject(new Error(event.message || "the library worker failed"));
+    worker.postMessage({ type: "measure", items } satisfies MeasureRequest);
+  });
 }
 
 /// What the OS's media controls show for a library row (Phase 4 M1).
@@ -389,6 +502,8 @@ async function persist(folder: StoredFolder, result: ScanResult): Promise<void> 
     covers.set(cover.id, new Blob([cover.bytes as BlobPart], { type: cover.mediaType }));
   }
   await replaceFolder(folder, result.done.tracks, covers);
+  // The new rows' loudness, in the background (Phase 4 M2b).
+  void measureLibrary();
 }
 
 /// Depth-first walk of a directory handle. Sorted at each level so a rescan
@@ -422,5 +537,5 @@ function isAudioFile(name: string): boolean {
 }
 
 function fromStored(row: StoredTrack): LibraryTrack {
-  return { ...row, path: null };
+  return { ...row, loudness: row.loudness ?? null, path: null };
 }

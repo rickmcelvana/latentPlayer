@@ -890,6 +890,11 @@ status and timeline read back, and toggle/seek/next/previous drove the app.
 the gapless boundary on both shells, the gain applied after the tap (meters keep measuring
 the file), ramped output levels on both engines. 8/8 at `/replaygain.html`, and the
 desktop engine switching gain at a real seam.
+**M2b (measuring untagged files) is done and user-confirmed on both shells**: a library row with
+no ReplayGain tags is measured once in the background (`replaygain::measure`, the desktop's
+`src-tauri/src/measure.rs`, the web's library worker), kept on the row across rescans, and
+carried into the decoder by `MeasuredSource` -- a file's own tags always win. 12/12 at
+`/replaygain.html`, 13/13 at `/library.html`, and the desktop measurer over a real library.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

@@ -44,7 +44,21 @@ export interface StoredTrack {
   /// Content hash of the embedded image, naming a blob in the `covers` store.
   /// Content-keyed so an album's twelve tracks share one blob.
   coverId: string | null;
+  /// What ReplayGain knows about the file (Phase 4 M2b) -- `Loudness` in
+  /// player-core's library.rs. Null until the scan or the measurer has looked.
+  /// Optional, so a row stored before M2b still reads.
+  loudness?: StoredLoudness | null;
+  /// Size and last-modified time when scanned: a rescan keeps a measurement only
+  /// while both are unchanged.
+  fileSize?: number | null;
+  modified?: number | null;
 }
+
+export type StoredLoudness =
+  | { kind: "tagged" }
+  | { kind: "measured"; gainDb: number; peak: number }
+  | { kind: "silent" }
+  | { kind: "failed" };
 
 /// A folder the user added to the library.
 export interface StoredFolder {
@@ -233,13 +247,37 @@ export async function replaceFolder(
     // Out with the folder's previous rows -- a rescan updates a folder, it
     // does not add a second copy of it.
     const index = tx.objectStore(TRACKS).index("folderId");
-    const stale = await promisify(index.getAllKeys(folder.id) as IDBRequest<IDBValidKey[]>);
-    for (const key of stale) tx.objectStore(TRACKS).delete(key);
+    const stale = await promisify(index.getAll(folder.id) as IDBRequest<StoredTrack[]>);
+    // A measurement survives a rescan while the file is the same file (M2b).
+    const previous = new Map(stale.map((row) => [row.id, row]));
+    for (const row of stale) tx.objectStore(TRACKS).delete(row.id);
 
-    for (const track of tracks) tx.objectStore(TRACKS).put(track);
+    for (const track of tracks) {
+      const old = previous.get(track.id);
+      if (
+        !track.loudness &&
+        old?.loudness &&
+        old.fileSize === track.fileSize &&
+        old.modified === track.modified &&
+        track.fileSize != null
+      ) {
+        track.loudness = old.loudness;
+      }
+      tx.objectStore(TRACKS).put(track);
+    }
     // Content-keyed, so re-putting an image an album already stored is a
     // no-op rather than a duplicate.
     for (const [id, blob] of covers) tx.objectStore(COVERS).put(blob, id);
+  });
+}
+
+/// Records what measuring one row found (Phase 4 M2b). A row that has gone (its
+/// folder forgotten meanwhile) is left gone.
+export async function putLoudness(id: string, loudness: StoredLoudness): Promise<void> {
+  await withStore(TRACKS, "readwrite", async (tx) => {
+    const store = tx.objectStore(TRACKS);
+    const row = await promisify(store.get(id) as IDBRequest<StoredTrack | undefined>);
+    if (row) store.put({ ...row, loudness });
   });
 }
 

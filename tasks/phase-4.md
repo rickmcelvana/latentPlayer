@@ -151,3 +151,71 @@ first poll of the second, and Off applying mid-track.
 
 What needs a person: listening. Clicks at a seam or a setting change, and whether "Level"
 reads as the right name for it.
+
+## M2b decisions -- measuring untagged files
+
+13. **ReplayGain 2.0's reference: -18 LUFS, measured with this app's own BS.1770 meter.**
+    `loudness.rs` is already the integrated, gated measurement the metering suite trusts.
+    The gain is `-18 - integrated`, and the peak is the meter's true peak, which is never
+    lower than the sample peak, so clipping protection errs safe.
+14. **Measured in the background, per library row, once.** A file is decoded end to end
+    on a thread of its own natively and in the library worker on the web, never on the
+    audio path or the UI thread. The result is stored on the row, beside its tags, and kept
+    across rescans while the file's size and modification time are unchanged. The stamp
+    is taken when the file is *measured*, not only when it is scanned, so it describes the
+    bytes that were decoded -- and rows from an index written before stamps existed get
+    one, instead of the whole library being measured again on the first rescan.
+15. **A file's own tags always win.** The measurer opens each file first and skips the
+    decode when it carries a gain, so a tagged library costs a probe per file, not a
+    decode. At playback the engine takes the file's tags when present and the measurement
+    only when they are absent.
+16. **The measurement reaches the engine on the source.** `PlaybackSource` gains a
+    `replay_gain_fallback`, and `StreamingDecoder::open` merges it under the file's tags.
+    So both shells, every engine path and every seek reopen pick it up with no new
+    plumbing past "this source has a measurement". The queue entry carries the value from
+    the library row to `loadTrack`/`queueTrack`.
+17. **Track gain only.** A true album gain needs every track's gating blocks pooled into one
+    measurement; album mode falls back to the measured track gain, as it already falls
+    back to a tagged one. Server tracks and files added straight from the picker are not
+    measured; they have no library row to keep the answer on.
+18. **The web measures only with permission already granted.** A folder handle whose
+    permission lapsed between sessions cannot be re-granted from a worker; the pass stops
+    and resumes after the listener next opens a file there, which grants it.
+
+## M2b -- done and user-confirmed (2026-11-29)
+
+The user's listen, on both shells: "Web pass works. Desktop works. Sounds great." That
+covers the web's measuring pass over a real folder and a mixed tagged/untagged queue
+sitting at one level -- the two things below that needed a person.
+
+
+A row with no ReplayGain tags is measured once, in the background, and Track mode levels it
+like a tagged one. `replaygain::measure` is the whole measurement (probe, skip if tagged,
+otherwise decode through `LoudnessMeter`); `Loudness` on `LibraryTrack` and
+`StoredLoudness` on the web's row hold the answer (`tagged`, `measured`, `silent`,
+`failed`), and `MeasuredSource` carries it into `StreamingDecoder`, where
+`ReplayGainTags::or_measured` puts it under the file's own tags.
+
+Natively the measurer is `src-tauri/src/measure.rs`: one thread, started at launch and
+after a scan, holding the library lock only to pick a row and to record one, saving every
+five seconds. On the web it is the library worker, given batches of eight files resolved
+from folder handles whose permission is already granted (decision 18). The library panel
+says "Measuring loudness: n of m" while it runs. `load_file`/`set_next` and the web
+worker's `load`/`queue` messages take the row's measurement beside the path or bytes.
+
+Verified: player-core's tests (an EBU Tech 3341 tone at -20dBFS measures +2.0dB with peak
+0.1; silence is `silent`; a measurement reaches the decoder and never replaces a tag; a
+row is picked once, kept across a rescan and reopening, stamped when measured even if its
+row had no stamp, and measured again once the file changes); **12/12 at
+`/replaygain.html`** (the four new: the reference tone at +1.99dB through wasm, a tagged
+file not decoded, a measurement applied by the worklet at -6.00dB, and a file's own -3dB
+tag winning over a -6dB measurement) and **13/13 at `/library.html`** (a measurement kept
+across a rescan in IndexedDB). On the **desktop**, the measurer covered the user's real
+library (10 rows, MP3 and FLAC, -2.6 to -5.6dB -- mastered material around -14 to
+-12 LUFS), and the engine, driven through WebView2's debug port at zero volume, applied
+0.00dB to an untagged file with no measurement, +2.00 and -6.00dB with one, -3.00dB to a
+tagged file sent a -10dB measurement, and a real row's -3.69dB.
+
+What needed a person: listening across a mixed library -- tagged and untagged tracks in one
+queue should sit at one level -- and the web shell's measuring pass over a real folder,
+which the automation cannot reach (`showDirectoryPicker` needs a gesture).

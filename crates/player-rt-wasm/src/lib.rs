@@ -88,6 +88,13 @@ impl WasmTags {
     /// the same `Option` `StreamingDecoder::duration_seconds` reports, kept as
     /// an `Option` here because a library row showing `0:00` and a row showing
     /// "unknown" are different things.
+    /// Whether the file carries its own ReplayGain (Phase 4 M2b): such a file is
+    /// never decoded to be measured.
+    #[wasm_bindgen(getter, js_name = hasReplayGain)]
+    pub fn has_replay_gain(&self) -> bool {
+        self.inner.replay_gain.has_gain()
+    }
+
     #[wasm_bindgen(getter, js_name = durationSeconds)]
     pub fn duration_seconds(&self) -> Option<f64> {
         self.inner.duration_seconds
@@ -167,10 +174,27 @@ impl WasmDecoder {
         extension_hint: Option<String>,
         out_rate: u32,
         out_channels: u16,
+        measured_gain_db: f32,
+        measured_peak: f32,
     ) -> Result<WasmDecoder, JsValue> {
+        // A measured gain from the library (Phase 4 M2b), NaN when there is none;
+        // the decoder uses it only when the file carries no gain of its own.
         let source = InMemorySource::new(bytes, extension_hint);
-        let inner =
-            StreamingDecoder::open(&source).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let measured =
+            (!measured_gain_db.is_nan()).then(|| player_core::replaygain::ReplayGainTags {
+                track_gain_db: Some(measured_gain_db),
+                track_peak: (!measured_peak.is_nan()).then_some(measured_peak),
+                album_gain_db: None,
+                album_peak: None,
+            });
+        let inner = match measured {
+            Some(measured) => StreamingDecoder::open(&player_core::source::MeasuredSource {
+                inner: Box::new(source),
+                measured,
+            }),
+            None => StreamingDecoder::open(&source),
+        }
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let src_channels = inner.channels().max(1);
         let resampler = StreamingResampler::new(src_channels, inner.sample_rate(), out_rate)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -1389,4 +1413,19 @@ pub fn replay_gain_linear(mode: u8, preamp_db: f32, prevent_clipping: bool, tags
         album_peak: value(3),
     };
     linear_gain(&settings, &tags)
+}
+
+/// Measures a whole file's ReplayGain for the web library (Phase 4 M2b):
+/// `[kind, gain_db, peak]`, kind 0 = the file carries its own gain (nothing decoded),
+/// 1 = measured, 2 = silent, 3 = could not be decoded. Gain and peak are NaN unless
+/// measured. Slow by nature -- the library worker calls it, never the UI thread.
+#[wasm_bindgen]
+pub fn measure_replay_gain(bytes: Vec<u8>, extension_hint: Option<String>) -> Vec<f32> {
+    use player_core::replaygain::{measure, Measured};
+    match measure(&InMemorySource::new(bytes, extension_hint)) {
+        Ok(Measured::Tagged) => vec![0.0, f32::NAN, f32::NAN],
+        Ok(Measured::Loudness { gain_db, peak }) => vec![1.0, gain_db, peak],
+        Ok(Measured::Silent) => vec![2.0, f32::NAN, f32::NAN],
+        Err(_) => vec![3.0, f32::NAN, f32::NAN],
+    }
 }

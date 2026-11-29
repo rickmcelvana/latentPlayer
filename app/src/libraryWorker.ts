@@ -10,8 +10,8 @@
 // The parsing itself is `player_core::tags` via wasm, the same code the
 // desktop shell calls directly, so the two shells cannot disagree about what a
 // file is called (M7 decision 1).
-import init, { WasmTags } from "./wasm/player_rt_wasm.js";
-import { hashHex, type StoredTrack } from "./libraryStore";
+import init, { WasmTags, measure_replay_gain } from "./wasm/player_rt_wasm.js";
+import { hashHex, type StoredLoudness, type StoredTrack } from "./libraryStore";
 
 /// How often to report progress. Posting per file would be thousands of
 /// messages for a large folder, and a progress bar cannot show more than a
@@ -29,6 +29,26 @@ export interface ScanRequest {
   type: "scan";
   folderId: string;
   files: ScanFile[];
+}
+
+/// Measure these files' loudness (Phase 4 M2b). The main thread resolves the
+/// files, because a folder handle's permission can only be checked -- and granted
+/// -- there; this worker decodes them, so no decode touches the UI thread.
+export interface MeasureRequest {
+  type: "measure";
+  items: { id: string; file: File }[];
+}
+
+/// One file measured.
+export interface MeasuredResponse {
+  type: "measured";
+  id: string;
+  loudness: StoredLoudness;
+}
+
+/// The batch is finished.
+export interface MeasureDoneResponse {
+  type: "measureDone";
 }
 
 export interface ProgressResponse {
@@ -61,11 +81,25 @@ export interface ErrorResponse {
   message: string;
 }
 
-type Response = ProgressResponse | DoneResponse | ErrorResponse;
+type Response =
+  | ProgressResponse
+  | DoneResponse
+  | ErrorResponse
+  | MeasuredResponse
+  | MeasureDoneResponse;
 
 let wasmReady: Promise<unknown> | null = null;
 
-self.onmessage = async (e: MessageEvent<ScanRequest>) => {
+self.onmessage = async (e: MessageEvent<ScanRequest | MeasureRequest>) => {
+  if (e.data.type === "measure") {
+    wasmReady ??= init();
+    await wasmReady;
+    for (const { id, file } of e.data.items) {
+      post({ type: "measured", id, loudness: await measureFile(file) });
+    }
+    post({ type: "measureDone" });
+    return;
+  }
   if (e.data.type !== "scan") return;
   const { folderId, files } = e.data;
 
@@ -104,6 +138,23 @@ self.onmessage = async (e: MessageEvent<ScanRequest>) => {
     post({ type: "error", message: String(err) });
   }
 };
+
+/// Decodes one file end to end through player-core's BS.1770 meter
+/// (`replaygain::measure`), which skips the decode when the file carries its own
+/// gain.
+async function measureFile(file: File): Promise<StoredLoudness> {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const [kind, gainDb, peak] = measure_replay_gain(bytes, extension);
+    if (kind === 0) return { kind: "tagged" };
+    if (kind === 1) return { kind: "measured", gainDb, peak };
+    if (kind === 2) return { kind: "silent" };
+    return { kind: "failed" };
+  } catch {
+    return { kind: "failed" };
+  }
+}
 
 /// Reads one file's tags into a row, recording its cover if it has one.
 async function readTrack(
@@ -151,6 +202,10 @@ async function readTrack(
       sampleRate: tags.sampleRate ?? null,
       channels: tags.channels ?? null,
       coverId,
+      // A file with its own gain never needs decoding (Phase 4 decision 15).
+      loudness: tags.hasReplayGain ? { kind: "tagged" } : null,
+      fileSize: entry.file.size,
+      modified: entry.file.lastModified,
     };
   } finally {
     // wasm-bindgen objects are not garbage collected on the Rust side; a scan

@@ -1489,11 +1489,19 @@ mod level_tests {
     /// differently-gained tracks would otherwise each click.
     #[test]
     fn a_level_change_ramps_across_the_block() {
-        let ramp = Ramp { from: 1.0, to: 0.5, len: 100 };
+        let ramp = Ramp {
+            from: 1.0,
+            to: 0.5,
+            len: 100,
+        };
         assert_eq!(ramp.at(0), 1.0);
         assert!((ramp.at(50) - 0.75).abs() < 1e-6);
         assert!(ramp.at(99) > 0.5 && ramp.at(99) < 0.51);
-        let steady = Ramp { from: 0.3, to: 0.3, len: 100 };
+        let steady = Ramp {
+            from: 0.3,
+            to: 0.3,
+            len: 100,
+        };
         assert_eq!(steady.at(42), 0.3);
     }
 }

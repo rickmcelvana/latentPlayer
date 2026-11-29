@@ -9,6 +9,7 @@
 // This module's job is unchanged from the outside: it still reports the same
 // `TransportState` the native adapter does, so App.tsx never branches on which
 // shell it's in.
+import type { MeasuredGain } from "./playlist";
 import {
   CONTROL,
   EQ_BANDS,
@@ -144,9 +145,9 @@ async function getAudioContext(): Promise<AudioContext> {
 /// still hands over the whole file as bytes (there is no path to stream from),
 /// but the *decoded* audio is now bounded by the ring rather than by the
 /// track's length.
-export async function loadFile(file: File): Promise<TransportState> {
+export async function loadFile(file: File, measured?: MeasuredGain): Promise<TransportState> {
   const { bytes, extensionHint } = await readFile(file);
-  return loadEncoded(bytes, extensionHint);
+  return loadEncoded(bytes, extensionHint, measured);
 }
 
 /// The same, for audio that did not come from a `File` -- a server track's
@@ -156,6 +157,7 @@ export async function loadFile(file: File): Promise<TransportState> {
 export async function loadEncoded(
   bytes: Uint8Array,
   extensionHint: string | null,
+  measured?: MeasuredGain,
 ): Promise<TransportState> {
   const ctx = await getAudioContext();
 
@@ -168,6 +170,7 @@ export async function loadEncoded(
       type: "load",
       bytes,
       extensionHint,
+      measured: measured ?? null,
       outRate: ctx.sampleRate,
       outChannels: OUTPUT_CHANNELS,
     });
@@ -204,17 +207,21 @@ export async function loadEncoded(
 /// is next, and nothing else. Which track that is, and what follows it, stay
 /// the caller's business -- watch `trackIndex` for the hand-off and queue the
 /// one after it.
-export async function setNext(file: File): Promise<void> {
+export async function setNext(file: File, measured?: MeasuredGain): Promise<void> {
   const { bytes, extensionHint } = await readFile(file);
-  setNextEncoded(bytes, extensionHint);
+  setNextEncoded(bytes, extensionHint, measured);
 }
 
 /// Queues already-fetched bytes -- the web shell's prefetch. The fetching
 /// happens in the caller (playlist.ts) rather than here, and happens when the
 /// track is queued rather than when the seam arrives, which is what makes a
 /// gapless hand-off between two server tracks possible at all.
-export function setNextEncoded(bytes: Uint8Array, extensionHint: string | null): void {
-  getWorker().postMessage({ type: "queue", bytes, extensionHint });
+export function setNextEncoded(
+  bytes: Uint8Array,
+  extensionHint: string | null,
+  measured?: MeasuredGain,
+): void {
+  getWorker().postMessage({ type: "queue", bytes, extensionHint, measured: measured ?? null });
 }
 
 /// Forgets any queued track, so the current one is the last.

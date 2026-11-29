@@ -69,6 +69,15 @@ export interface PlaylistTrack {
   /// track is made from a library row or a server track. A file picked straight
   /// from disk has none, and shows its file name.
   meta?: TrackMeta;
+  /// The library's measured ReplayGain for this file (Phase 4 M2b), used only when
+  /// the file carries no gain tag of its own. Absent for anything not measured.
+  measured?: MeasuredGain;
+}
+
+/// A measured track gain against -18 LUFS, and the true peak.
+export interface MeasuredGain {
+  gainDb: number;
+  peak: number;
 }
 
 /// Where a track's cover art lives: a library row's cover id or a server's
@@ -131,9 +140,9 @@ export async function loadTrack(track: PlaylistTrack): Promise<TransportState> {
     if (isTauri()) return loadServerNative(id, suffix);
     await loadEncodedWeb(await trackBytes(id), suffix || null);
   } else if (isTauri()) {
-    return loadFileNative(requirePath(track));
+    return loadFileNative(requirePath(track), track.measured);
   } else {
-    await loadFileWeb(requireFile(track));
+    await loadFileWeb(requireFile(track), track.measured);
   }
   // The native commands start playback themselves; match that here so callers
   // get one behaviour rather than two.
@@ -157,9 +166,9 @@ export async function queueTrack(track: PlaylistTrack | null): Promise<void> {
     return;
   }
   if (isTauri()) {
-    return track ? setNextNative(requirePath(track)) : clearNextNative();
+    return track ? setNextNative(requirePath(track), track.measured) : clearNextNative();
   }
-  if (track) return setNextWeb(requireFile(track));
+  if (track) return setNextWeb(requireFile(track), track.measured);
   clearNextWeb();
 }
 

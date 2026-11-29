@@ -7,7 +7,7 @@
 // second track's first frame is played, not when the worker opened it a ring ahead
 // (tasks/phase-4.md decision 9). Plus one the design rests on: the tap, which every
 // meter reads, sees the audio before the gain.
-import init, { WasmDecoder, replay_gain_linear } from "./wasm/player_rt_wasm.js";
+import init, { WasmDecoder, measure_replay_gain, replay_gain_linear } from "./wasm/player_rt_wasm.js";
 import {
   loadEncoded,
   pause,
@@ -32,8 +32,8 @@ function check(label: string, ok: boolean, detail: string) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/// A stereo 16-bit WAV of a 440Hz tone at `amplitude`, `seconds` long.
-function wav(seconds: number, amplitude: number): Uint8Array {
+/// A stereo 16-bit WAV of a tone at `amplitude`, `seconds` long.
+function wav(seconds: number, amplitude: number, hz = 440): Uint8Array {
   const rate = 44_100;
   const frames = Math.round(rate * seconds);
   const buffer = new ArrayBuffer(44 + frames * 4);
@@ -52,7 +52,7 @@ function wav(seconds: number, amplitude: number): Uint8Array {
   text(36, "data");
   v.setUint32(40, frames * 4, true);
   for (let i = 0; i < frames; i++) {
-    const s = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * amplitude * 32767);
+    const s = Math.round(Math.sin((2 * Math.PI * hz * i) / rate) * amplitude * 32767);
     v.setInt16(44 + i * 4, s, true);
     v.setInt16(46 + i * 4, s, true);
   }
@@ -132,7 +132,7 @@ async function run() {
   const tagsB = { REPLAYGAIN_TRACK_GAIN: "-9.00 dB", REPLAYGAIN_TRACK_PEAK: "0.5" };
   const fileA = tagged(wav(1.5, 0.5), tagsA);
   const fileB = tagged(wav(4, 0.5), tagsB);
-  const decoder = WasmDecoder.create(fileA, "wav", 48_000, 2);
+  const decoder = WasmDecoder.create(fileA, "wav", 48_000, 2, NaN, NaN);
   const read = Array.from(decoder.replay_gain);
   decoder.free();
   check("the decoder reads the tags", read[0] === -3 && read[1] === 0.5 && Number.isNaN(read[2]), `[${read.join(", ")}]`);
@@ -165,6 +165,29 @@ async function run() {
   setReplayGain(2, 0, true);
   const albumOk = await waitFor(() => Math.abs(transport().replayGainDb + 9) < 0.05, 1000);
   check("album mode falls back to the track gain", albumOk, `${transport().replayGainDb.toFixed(2)} dB`);
+
+  // --- measuring untagged files (M2b) -----------------------------------------
+  //
+  // EBU Tech 3341: a 1kHz sine at -20dBFS in both channels reads -20 LUFS, so
+  // -18 LUFS asks for +2dB -- the figure player-core's own test asserts.
+  const reference = measure_replay_gain(wav(6, 0.1, 1000), "wav");
+  check(
+    "an untagged reference tone measures to the EBU figure",
+    reference[0] === 1 && Math.abs(reference[1] - 2) < 0.05 && Math.abs(reference[2] - 0.1) < 0.005,
+    `kind ${reference[0]}, ${reference[1].toFixed(3)} dB, peak ${reference[2].toFixed(4)}`,
+  );
+  const taggedKind = measure_replay_gain(fileA, "wav")[0];
+  check("a tagged file is not decoded to be measured", taggedKind === 0, `kind ${taggedKind}`);
+
+  setReplayGain(1, 0, true);
+  await loadEncoded(wav(2, 0.5), "wav", { gainDb: -6, peak: 0.5 });
+  await play();
+  const measuredOk = await waitFor(() => Math.abs(transport().replayGainDb + 6) < 0.05, 2000);
+  check("a measurement levels a file with no tags", measuredOk, `${transport().replayGainDb.toFixed(2)} dB, expected -6.00`);
+  await loadEncoded(fileA, "wav", { gainDb: -6, peak: 0.5 });
+  await play();
+  const tagsWinOk = await waitFor(() => Math.abs(transport().replayGainDb + 3) < 0.05, 2000);
+  check("but never overrides a file's own tags", tagsWinOk, `${transport().replayGainDb.toFixed(2)} dB, expected the tag's -3.00`);
 
   pause();
   setReplayGain(0, 0, true);

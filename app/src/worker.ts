@@ -56,12 +56,15 @@ const PUMP_BUDGET_SAMPLES = 96_000;
 interface Source {
   bytes: Uint8Array;
   extensionHint: string | null;
+  /// The library's measured ReplayGain (Phase 4 M2b), for a file without tags.
+  measured: { gainDb: number; peak: number } | null;
 }
 
 interface LoadRequest {
   type: "load";
   bytes: Uint8Array;
   extensionHint: string | null;
+  measured: { gainDb: number; peak: number } | null;
   /// The output's shape, fixed for the session by the AudioContext.
   outRate: number;
   outChannels: number;
@@ -73,6 +76,7 @@ interface QueueRequest {
   type: "queue";
   bytes: Uint8Array | null;
   extensionHint: string | null;
+  measured: { gainDb: number; peak: number } | null;
 }
 
 /// Nudges the pump to run now rather than at the next tick -- sent after a
@@ -202,7 +206,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   }
   if (e.data.type === "queue") {
     queued = e.data.bytes
-      ? { bytes: e.data.bytes, extensionHint: e.data.extensionHint }
+      ? { bytes: e.data.bytes, extensionHint: e.data.extensionHint, measured: e.data.measured ?? null }
       : null;
     // A track queued while the decoder is parked at the end of the last one
     // has to wake it, not wait for a seek.
@@ -217,7 +221,11 @@ self.onmessage = async (e: MessageEvent<Request>) => {
 
     outRate = e.data.outRate;
     outChannels = e.data.outChannels;
-    current = { bytes: e.data.bytes, extensionHint: e.data.extensionHint };
+    current = {
+      bytes: e.data.bytes,
+      extensionHint: e.data.extensionHint,
+      measured: e.data.measured ?? null,
+    };
     queued = null;
     previous = null;
     decodingIndex = 0;
@@ -313,6 +321,8 @@ function openTrack(source: Source): WasmDecoder {
     source.extensionHint ?? undefined,
     outRate,
     outChannels,
+    source.measured?.gainDb ?? NaN,
+    source.measured?.peak ?? NaN,
   );
 }
 

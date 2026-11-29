@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::PlayerError;
+use crate::replaygain::{Measured, ReplayGainTags};
 use crate::source::LocalFile;
 use crate::tags::read_tags;
 
@@ -63,6 +64,45 @@ pub struct LibraryTrack {
     /// rather than track keyed, so an album's twelve tracks share one cached
     /// image instead of writing the same JPEG twelve times.
     pub cover_id: Option<String>,
+    /// What ReplayGain knows about this file (Phase 4 M2b): its own tags, a
+    /// measurement, or nothing yet. `None` until the scan or the background
+    /// measurer has looked. Defaulted, so an index written before M2b still reads.
+    #[serde(default)]
+    pub loudness: Option<Loudness>,
+    /// Size and modification time (seconds since the epoch) when scanned: a rescan
+    /// keeps a measurement only while both are unchanged (decision 14).
+    #[serde(default)]
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub modified: Option<u64>,
+}
+
+/// What ReplayGain knows about a library file (Phase 4 M2b).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Loudness {
+    /// The file carries its own gain, which playback reads from the file.
+    Tagged,
+    /// Measured: a track gain against -18 LUFS and the true peak.
+    Measured { gain_db: f32, peak: f32 },
+    /// Silent, or too short to gate: nothing to apply.
+    Silent,
+    /// Could not be decoded to the end. Not retried until a rescan sees it change.
+    Failed,
+}
+
+impl Loudness {
+    /// The measurement as tags a playback source can carry, when there is one.
+    pub fn measured_tags(&self) -> Option<ReplayGainTags> {
+        match *self {
+            Loudness::Measured { gain_db, peak } => Measured::Loudness { gain_db, peak }.as_tags(),
+            _ => None,
+        }
+    }
 }
 
 /// A saved playlist: a name and the rows it points at.
@@ -190,6 +230,22 @@ impl Library {
             }
         }
 
+        // A measurement survives a rescan while the file is the same file (M2b):
+        // same path, same size, same modification time.
+        for track in &mut scanned {
+            if track.loudness.is_some() {
+                continue;
+            }
+            if let Some(old) = self.index.tracks.iter().find(|old| {
+                old.id == track.id
+                    && old.file_size == track.file_size
+                    && old.modified == track.modified
+                    && track.file_size.is_some()
+            }) {
+                track.loudness = old.loudness;
+            }
+        }
+
         // Everything previously found under this folder is replaced by what is
         // there now, and rows from other folders are left alone.
         self.index
@@ -255,9 +311,46 @@ impl Library {
         fs::rename(&temp, &path).map_err(|source| PlayerError::Open { path, source })
     }
 
+    /// The next row the background measurer should decode, if any (M2b).
+    pub fn next_unmeasured(&self) -> Option<(String, PathBuf)> {
+        self.index
+            .tracks
+            .iter()
+            .find(|track| track.loudness.is_none())
+            .map(|track| (track.id.clone(), track.path.clone()))
+    }
+
+    /// Records what measuring a row found, with the stamp of the file as it was
+    /// when it was measured (`file_stamp`, taken before decoding). The stamp is
+    /// what a rescan compares, so it describes the bytes that were measured --
+    /// which also gives rows scanned before stamps existed one, rather than
+    /// measuring them all again on the next rescan.
+    ///
+    /// Does not save: the measurer saves in batches, since a write per file
+    /// would rewrite the whole index thousands of times.
+    pub fn record_loudness(&mut self, id: &str, loudness: Loudness, stamp: FileStamp) {
+        if let Some(track) = self.index.tracks.iter_mut().find(|t| t.id == id) {
+            track.loudness = Some(loudness);
+            track.file_size = stamp.size;
+            track.modified = stamp.modified;
+        }
+    }
+
+    /// Rows whose loudness is known, and all rows -- the measurer's progress.
+    pub fn loudness_progress(&self) -> (usize, usize) {
+        let known = self
+            .index
+            .tracks
+            .iter()
+            .filter(|t| t.loudness.is_some())
+            .count();
+        (known, self.index.tracks.len())
+    }
+
     /// Reads one file's tags and caches its cover art.
     fn read_track(&self, path: &Path) -> Result<LibraryTrack, PlayerError> {
         let tags = read_tags(&LocalFile::new(path))?;
+        let stamp = file_stamp(path);
 
         let cover_id = match tags.cover {
             Some(cover) if !cover.data.is_empty() => {
@@ -292,7 +385,32 @@ impl Library {
             sample_rate: tags.sample_rate,
             channels: tags.channels,
             cover_id,
+            // A file with its own gain never needs decoding (decision 15).
+            loudness: tags.replay_gain.has_gain().then_some(Loudness::Tagged),
+            file_size: stamp.size,
+            modified: stamp.modified,
         })
+    }
+}
+
+/// A file's size and modification time (whole seconds since the epoch) -- what
+/// says a rescan found the same file (M2b). Either is `None` where the platform
+/// cannot say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileStamp {
+    pub size: Option<u64>,
+    pub modified: Option<u64>,
+}
+
+pub fn file_stamp(path: &Path) -> FileStamp {
+    let metadata = fs::metadata(path).ok();
+    FileStamp {
+        size: metadata.as_ref().map(|m| m.len()),
+        modified: metadata
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs()),
     }
 }
 
@@ -482,6 +600,69 @@ mod tests {
             first[0],
             "a row that didn't move keeps its id, so playlists survive"
         );
+    }
+
+    #[test]
+    fn a_measurement_lands_on_its_row_and_survives_a_rescan_of_the_same_file() {
+        // Phase 4 M2b, decision 14: measured once, kept while the file is the
+        // same file, measured again once it is not.
+        let music = TempDir::new("music");
+        write_wav(&music.path().join("a.wav"), 4_410);
+        write_wav(&music.path().join("b.wav"), 4_410);
+
+        let store = TempDir::new("store");
+        let mut library = Library::open(store.path()).unwrap();
+        library.scan(music.path()).unwrap();
+        assert_eq!(
+            library.loudness_progress(),
+            (0, 2),
+            "untagged rows start unknown"
+        );
+        // A row from an index written before stamps existed: the measurement
+        // stamps it, so it is not measured again on the next rescan.
+        library.index.tracks[0].file_size = None;
+        library.index.tracks[0].modified = None;
+
+        let measured = Loudness::Measured {
+            gain_db: -4.5,
+            peak: 0.9,
+        };
+        let mut picked = Vec::new();
+        while let Some((id, path)) = library.next_unmeasured() {
+            library.record_loudness(&id, measured, file_stamp(&path));
+            picked.push(id);
+        }
+        assert_eq!(picked.len(), 2, "each row is picked once, then never again");
+        assert_eq!(library.loudness_progress(), (2, 2));
+
+        // Rescanning unchanged files keeps both measurements...
+        library.scan(music.path()).unwrap();
+        assert_eq!(
+            library.loudness_progress(),
+            (2, 2),
+            "an unchanged file is not measured twice"
+        );
+        // ...and saving and reopening keeps them too.
+        let mut library = Library::open(store.path()).unwrap();
+        assert_eq!(library.loudness_progress(), (2, 2));
+        let a = library
+            .tracks()
+            .iter()
+            .find(|t| t.file_name == "a.wav")
+            .unwrap();
+        assert_eq!(
+            a.loudness
+                .and_then(|l| l.measured_tags())
+                .and_then(|t| t.track_gain_db),
+            Some(-4.5)
+        );
+
+        // A file that changed under the same path is measured again.
+        write_wav(&music.path().join("b.wav"), 8_820);
+        library.scan(music.path()).unwrap();
+        assert_eq!(library.loudness_progress(), (1, 2));
+        let (_, path) = library.next_unmeasured().unwrap();
+        assert_eq!(path.file_name().unwrap(), "b.wav");
     }
 
     #[test]

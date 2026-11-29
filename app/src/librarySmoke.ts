@@ -24,10 +24,18 @@ import {
   coverBlob,
   deleteFolder,
   hashHex,
+  putLoudness,
   putPlaylist,
   replaceFolder,
+  type StoredLoudness,
 } from "./libraryStore";
-import type { DoneResponse, ProgressResponse, ScanFile } from "./libraryWorker";
+import type {
+  DoneResponse,
+  MeasuredResponse,
+  MeasureDoneResponse,
+  ProgressResponse,
+  ScanFile,
+} from "./libraryWorker";
 
 const out = document.getElementById("out") as HTMLPreElement;
 let failures = 0;
@@ -39,6 +47,27 @@ function log(line: string): void {
 function check(label: string, ok: boolean, detail: string): void {
   if (!ok) failures += 1;
   log(`  [${ok ? "PASS" : "FAIL"}] ${label}: ${detail}`);
+}
+
+/// Asks a library worker to measure `items` (Phase 4 M2b), as `measureLibrary` does.
+function measureWorker(items: { id: string; file: File }[]): Promise<Map<string, StoredLoudness>> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./libraryWorker.ts", import.meta.url), { type: "module" });
+    const results = new Map<string, StoredLoudness>();
+    worker.onmessage = (e: MessageEvent<MeasuredResponse | MeasureDoneResponse>) => {
+      if (e.data.type === "measured") {
+        results.set(e.data.id, e.data.loudness);
+        return;
+      }
+      worker.terminate();
+      resolve(results);
+    };
+    worker.onerror = (event) => {
+      worker.terminate();
+      reject(new Error(event.message || "the library worker failed"));
+    };
+    worker.postMessage({ type: "measure", items });
+  });
 }
 
 /// A silent 16-bit stereo WAV. The audio is irrelevant -- what is scanned is
@@ -283,9 +312,30 @@ async function run(): Promise<void> {
     `${stored.length} rows before, ${afterRescan.length} after, same ids`,
   );
 
+  // Loudness (Phase 4 M2b): the untagged row is unknown until measured, the
+  // measurement lands on the row, and a rescan of an unchanged file keeps it
+  // rather than measuring the whole library again (tasks/phase-4.md decision 14).
+  const untaggedRow = afterRescan.find((t) => t.fileName === "untagged.wav");
+  const untaggedFile = files.find((f) => f.file.name === "untagged.wav")?.file;
+  if (untaggedRow && untaggedFile) {
+    const measured = await measureWorker([{ id: untaggedRow.id, file: untaggedFile }]);
+    const loudness = measured.get(untaggedRow.id);
+    await putLoudness(untaggedRow.id, loudness ?? { kind: "failed" });
+    const again = await runWorker(folderId, files);
+    await replaceFolder({ id: folderId, name: "Music", handle: null }, again.tracks, covers);
+    const kept = (await allTracks()).find((t) => t.id === untaggedRow.id)?.loudness;
+    check(
+      "an untagged file is measured once and keeps it across a rescan",
+      (untaggedRow.loudness ?? null) === null && loudness?.kind === "silent" && kept?.kind === "silent",
+      `before ${JSON.stringify(untaggedRow.loudness ?? null)}, measured ${JSON.stringify(loudness)}, after a rescan ${JSON.stringify(kept)}`,
+    );
+  } else {
+    check("an untagged file is measured once and keeps it across a rescan", false, "no untagged row");
+  }
+
   // Search is one implementation for both shells (M7 decision 3): by this
   // point both hold the same array of rows, so the same function filters them.
-  const rows: LibraryTrack[] = afterRescan.map((row) => ({ ...row, path: null }));
+  const rows: LibraryTrack[] = afterRescan.map((row) => ({ ...row, loudness: row.loudness ?? null, path: null }));
   const byArtist = search(rows, "vectorscopes");
   const byTwoWords = search(rows, "phosphor decay");
   check(
