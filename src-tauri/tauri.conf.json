@@ -48,6 +48,9 @@
     "resources": {
       "../THIRD-PARTY.md": "THIRD-PARTY.md",
       "../LICENSE": "LICENSE"
+    },
+    "macOS": {
+      "signingIdentity": "-"
     }
   }
 }
