@@ -1480,3 +1480,75 @@ input[type="range"] {
     }
   }
 }
+
+/* The smart playlist editor (Phase 4 M7): a rule per line, in the same inputs
+   as the playlist-save row above it. */
+.smart-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  font-size: 13px;
+
+  input[type="text"],
+  input[type="number"],
+  select {
+    min-width: 0;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text-h);
+    font: inherit;
+
+    &:focus {
+      outline: none;
+      border-color: var(--accent-border);
+    }
+  }
+
+  .smart-line,
+  .smart-line label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .smart-line {
+    gap: 10px;
+  }
+
+  .smart-rule {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    input[type="text"] {
+      flex: 1;
+    }
+  }
+
+  .smart-number {
+    width: 5rem;
+  }
+
+  .smart-add {
+    align-self: flex-start;
+  }
+
+  .remove {
+    border: none;
+    background: none;
+    color: var(--text);
+    font-size: 16px;
+    padding: 0 4px;
+  }
+
+  .smart-count {
+    margin: 0;
+  }
+}

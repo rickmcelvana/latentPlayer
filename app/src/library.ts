@@ -14,6 +14,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "./isTauri";
 import type { MeasuredGain, PlaylistTrack, TrackMeta } from "./playlist";
 import { trackFromFile, trackFromPath } from "./playlist";
+import initWasm, { WasmScrobbler } from "./wasm/player_rt_wasm.js";
 import {
   allFolders,
   allPlaylists,
@@ -24,6 +25,7 @@ import {
   hashHex,
   putLoudness,
   putPlaylist,
+  recordPlay,
   replaceFolder,
   type StoredFolder,
   type StoredLoudness,
@@ -80,6 +82,12 @@ export interface LibraryTrack {
   /// What ReplayGain knows about the file (Phase 4 M2b): its own tags, a
   /// measurement, or null while the background measurer has not reached it.
   loudness: StoredLoudness | null;
+  /// Phase 4 M7, seconds since the epoch: when the row first appeared in the
+  /// library, how many times it has been played through (the scrobble rule,
+  /// this machine only) and when the last play began.
+  added: number | null;
+  plays: number;
+  lastPlayed: number | null;
 }
 
 export interface LibraryFolder {
@@ -96,6 +104,9 @@ export interface LibraryPlaylist {
   id: string;
   name: string;
   trackIds: string[];
+  /// Present on a smart playlist (Phase 4 M7): what `smart.ts` evaluates each
+  /// time it is loaded, `trackIds` then being unused.
+  rules?: unknown;
 }
 
 export interface ScanSummary {
@@ -563,5 +574,50 @@ function isAudioFile(name: string): boolean {
 }
 
 function fromStored(row: StoredTrack): LibraryTrack {
-  return { ...row, loudness: row.loudness ?? null, path: null };
+  return {
+    ...row,
+    loudness: row.loudness ?? null,
+    path: null,
+    // A row from before M7 takes its file's modification time as the day it
+    // arrived, as the desktop's index does.
+    added: row.added ?? (row.modified != null ? Math.floor(row.modified / 1000) : null),
+    plays: row.plays ?? 0,
+    lastPlayed: row.lastPlayed ?? null,
+  };
+}
+
+// The web shell's play counter: player-core's ScrobbleTracker through wasm, a
+// third instance beside the server's and the listening services' (decision 46).
+let playCounter: WasmScrobbler | null = null;
+
+/// One second of playback, for play counts (Phase 4 M7). `track` is what is
+/// playing, or null; only a library row is counted. Returns the library ids of
+/// any plays counted, for the checks.
+export async function playTick(
+  track: PlaylistTrack | null,
+  positionSeconds: number,
+  durationSeconds: number,
+  playing: boolean,
+  nowMs = Date.now(),
+): Promise<string[]> {
+  // The queue entry and the row: the same track queued twice in a row is two
+  // plays, and a counted play knows which row it lands on.
+  const key = track?.libraryId ? `${track.id}:${track.libraryId}` : null;
+  if (isTauri()) {
+    const played = await invoke<string[]>("library_play_tick", { key, positionSeconds, durationSeconds, playing, nowMs });
+    return played.map((p) => p.slice("played:".length));
+  }
+  await initWasm();
+  playCounter ??= new WasmScrobbler();
+  const played: string[] = [];
+  for (const action of playCounter.observe(key ?? undefined, positionSeconds, durationSeconds, playing, nowMs)) {
+    // "submit:<entry>:<library id>:<timeMs>" -- the library id may hold colons.
+    if (!action.startsWith("submit:")) continue;
+    const rest = action.slice("submit:".length);
+    const timeMs = Number(rest.slice(rest.lastIndexOf(":") + 1));
+    const id = rest.slice(rest.indexOf(":") + 1, rest.lastIndexOf(":"));
+    await recordPlay(id, Math.floor(timeMs / 1000));
+    played.push(id);
+  }
+  return played;
 }

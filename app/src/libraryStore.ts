@@ -52,6 +52,11 @@ export interface StoredTrack {
   /// while both are unchanged.
   fileSize?: number | null;
   modified?: number | null;
+  /// Phase 4 M7, seconds since the epoch: when the row first appeared, how many
+  /// plays it has had and when the last began. Optional, so older rows read.
+  added?: number | null;
+  plays?: number;
+  lastPlayed?: number | null;
 }
 
 export type StoredLoudness =
@@ -76,6 +81,8 @@ export interface StoredPlaylist {
   id: string;
   name: string;
   trackIds: string[];
+  /// A smart playlist's rules (Phase 4 M7), read by smart.ts.
+  rules?: unknown;
 }
 
 const DB_NAME = "latentplayer-library";
@@ -252,8 +259,14 @@ export async function replaceFolder(
     const previous = new Map(stale.map((row) => [row.id, row]));
     for (const row of stale) tx.objectStore(TRACKS).delete(row.id);
 
+    const now = Math.floor(Date.now() / 1000);
     for (const track of tracks) {
       const old = previous.get(track.id);
+      // Listening history survives a rescan whatever happened to the file
+      // (Phase 4 M7); a row seen for the first time was added now.
+      track.added = old ? (old.added ?? (old.modified != null ? Math.floor(old.modified / 1000) : now)) : now;
+      track.plays = old?.plays ?? 0;
+      track.lastPlayed = old?.lastPlayed ?? null;
       if (
         !track.loudness &&
         old?.loudness &&
@@ -278,6 +291,18 @@ export async function putLoudness(id: string, loudness: StoredLoudness): Promise
     const store = tx.objectStore(TRACKS);
     const row = await promisify(store.get(id) as IDBRequest<StoredTrack | undefined>);
     if (row) store.put({ ...row, loudness });
+  });
+}
+
+/// Counts one play of row `id`, begun at `at` (seconds since the epoch) --
+/// `Library::record_play`'s web half. A row that has gone is left gone.
+export async function recordPlay(id: string, at: number): Promise<void> {
+  await withStore(TRACKS, "readwrite", async (tx) => {
+    const store = tx.objectStore(TRACKS);
+    const row = await promisify(store.get(id) as IDBRequest<StoredTrack | undefined>);
+    if (row) {
+      store.put({ ...row, plays: (row.plays ?? 0) + 1, lastPlayed: Math.max(row.lastPlayed ?? at, at) });
+    }
   });
 }
 

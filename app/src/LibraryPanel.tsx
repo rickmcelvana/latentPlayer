@@ -32,6 +32,8 @@ import {
   measureLibrary,
 } from "./library";
 import type { PlaylistTrack } from "./playlist";
+import { SmartPlaylistEditor } from "./SmartPlaylistEditor";
+import { emptyRules, evaluate, readRules, type SmartRules } from "./smart";
 
 /// How often the loudness measurer's progress is read while it runs.
 const LOUDNESS_POLL_MS = 2000;
@@ -68,6 +70,9 @@ export function LibraryPanel({
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [playlistName, setPlaylistName] = useState("");
+  /// The smart playlist being edited (Phase 4 M7): a new one, an existing one,
+  /// or none.
+  const [editing, setEditing] = useState<LibraryPlaylist | "new" | null>(null);
 
   const refresh = useCallback(async () => {
     const [nextRows, nextFolders, nextPlaylists] = await Promise.all([
@@ -260,6 +265,8 @@ export function LibraryPanel({
 
   async function handleLoadPlaylist(playlist: LibraryPlaylist) {
     setError(null);
+    const rules = readRules(playlist.rules);
+    if (rules) return handleLoadSmart(playlist.name, rules);
     try {
       // Resolved against the library as it is now, not as it was when saved.
       // A row that has since been removed simply drops out, which is why this
@@ -288,6 +295,52 @@ export function LibraryPanel({
       setError(String(e));
     }
   }
+
+  /// A smart playlist is whatever its rules match now (Phase 4 M7), so it is
+  /// evaluated against freshly read rows -- play counts move while it plays.
+  async function handleLoadSmart(name: string, rules: SmartRules) {
+    try {
+      const fresh = await readTracks();
+      setRows(fresh);
+      const matched = evaluate(rules, fresh);
+      if (matched.length === 0) {
+        setError(`"${name}" matches nothing in the library right now`);
+        return;
+      }
+      const { tracks } = await resolve(matched);
+      if (tracks.length === 0) {
+        setError(`None of "${name}"'s tracks could be opened`);
+        return;
+      }
+      onPlay(tracks, 0);
+      setStatus(`Playing "${name}" (${tracks.length} tracks)`);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function handleSaveSmart(name: string, rules: SmartRules) {
+    setError(null);
+    try {
+      const id = editing && editing !== "new" ? editing.id : `${Date.now().toString(36)}`;
+      await savePlaylist({ id, name, trackIds: [], rules });
+      setEditing(null);
+      await refresh();
+      setStatus(`Saved smart playlist "${name}"`);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  /// How many tracks each smart playlist matches now, for its row.
+  const smartCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const playlist of playlists) {
+      const rules = readRules(playlist.rules);
+      if (rules) counts.set(playlist.id, evaluate(rules, rows).length);
+    }
+    return counts;
+  }, [playlists, rows]);
 
   async function handleDeletePlaylist(playlist: LibraryPlaylist) {
     setError(null);
@@ -437,7 +490,26 @@ export function LibraryPanel({
               >
                 Save
               </button>
+              <button
+                type="button"
+                onClick={() => setEditing("new")}
+                disabled={editing !== null}
+                title="A playlist of rules -- genre, plays, when added -- re-evaluated every time it is played"
+              >
+                New smart playlist
+              </button>
             </div>
+
+            {editing !== null && (
+              <SmartPlaylistEditor
+                key={editing === "new" ? "new" : editing.id}
+                rows={rows}
+                initialName={editing === "new" ? "" : editing.name}
+                initialRules={(editing !== "new" && readRules(editing.rules)) || emptyRules()}
+                onSave={(name, rules) => void handleSaveSmart(name, rules)}
+                onCancel={() => setEditing(null)}
+              />
+            )}
 
             {playlists.length > 0 && (
               <ul className="saved-playlists">
@@ -450,9 +522,22 @@ export function LibraryPanel({
                     >
                       <span className="name">{playlist.name}</span>
                       <span className="meta">
-                        {playlist.trackIds.length} tracks
+                        {smartCounts.has(playlist.id)
+                          ? `smart \u00b7 ${smartCounts.get(playlist.id)} tracks`
+                          : `${playlist.trackIds.length} tracks`}
                       </span>
                     </button>
+                    {smartCounts.has(playlist.id) && (
+                      <button
+                        type="button"
+                        className="btn-sm"
+                        aria-label={`Edit ${playlist.name}`}
+                        onClick={() => setEditing(playlist)}
+                        disabled={editing !== null}
+                      >
+                        Edit
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="remove"

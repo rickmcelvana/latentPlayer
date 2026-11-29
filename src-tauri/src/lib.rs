@@ -9,6 +9,7 @@ mod listens;
 mod lyrics;
 mod measure;
 mod media;
+mod plays;
 mod servers;
 mod tray;
 
@@ -1367,6 +1368,7 @@ pub fn run() {
         .manage(SharedReplayGain::default())
         .manage(SharedCrossfade::default())
         .manage(MiniPlayer::default())
+        .manage(plays::PlayCounter::default())
         .invoke_handler(tauri::generate_handler![
             load_file,
             set_next,
@@ -1412,6 +1414,7 @@ pub fn run() {
             servers::server_mark,
             servers::server_lyrics,
             lyrics::local_lyrics,
+            plays::library_play_tick,
             lyrics::lrclib_lyrics,
             servers::server_scrobble_tick,
             set_mini_player,

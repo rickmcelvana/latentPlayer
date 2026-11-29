@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  Dev-only harness for Phase 4 M7 (smart playlists) on the web shell. Served at
+  /smart.html by `npm run dev`; not in vite's build inputs, so it never ships.
+  The native counterpart is the unit tests in crates/player-core/src/library.rs (listening history) --
+  the rules themselves are evaluated by smart.ts on both shells.
+
+  Uses a folder of its own in the library IndexedDB and removes it again; it
+  sends nothing anywhere.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>smart smoke</title>
+    <style>
+      body { background: #14161a; color: #dfe3ea; font: 13px/1.6 ui-monospace, monospace; padding: 24px; }
+      button { font: inherit; padding: 6px 10px; background: #1d2027; color: inherit; border: 1px solid #333842; border-radius: 4px; }
+      pre { white-space: pre-wrap; }
+      .note { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <p>Holds smart playlist rules to known answers, and play counts to the scrobble rule.</p>
+    <p class="note">Sends nothing over the network.</p>
+    <button id="run">Run</button>
+    <pre id="out"></pre>
+    <script type="module" src="/src/smartSmoke.ts"></script>
+  </body>
+</html>

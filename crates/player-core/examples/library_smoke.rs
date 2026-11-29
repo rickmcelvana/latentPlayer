@@ -261,6 +261,7 @@ fn main() {
             id: "p1".into(),
             name: "Evening".into(),
             track_ids: phosphor.iter().map(|t| t.id.clone()).collect(),
+            ..Default::default()
         })
         .unwrap();
 

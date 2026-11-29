@@ -926,6 +926,10 @@ track's names to a third party), and a lyrics card that lights and follows the s
 Its live look also found a **deadlock from Phase 2 M1**: the server panel's Check froze the
 app whenever the connection was alive (an `if let` holding a `MutexGuard` across a second
 `lock()` of the same mutex, under edition 2021) -- fixed, with a test that reproduces it.
+**M7 (smart playlists) is built, awaiting a live look**: rules evaluated by `app/src/smart.ts`
+on both shells beside search, stored with the playlist; the library now records **listening
+history locally** (date added, plays, last played -- a third `ScrobbleTracker`, the same
+rule), surviving rescans. Local library only. `/smart.html` 26/26.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

@@ -17,8 +17,9 @@ hits first rather than by what unlocks what.
   In two halves: M4a ListenBrainz and everything the services share, M4b Last.fm.
 - **M5 -- System tray and mini-player.** Done and user-confirmed (2026-11-29).
 - **M6 -- Synced lyrics.** Done and user-confirmed on the desktop (2026-11-29).
+- **M7 -- Smart playlists.** Built, awaiting a live look.
 - **Later in the phase, unordered:** tag editing with
-  MusicBrainz lookup, smart playlists, reference-track loudness-matched
+  MusicBrainz lookup, reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
   output-device change, offline caching of server tracks, EQ coefficient smoothing).
 
@@ -532,3 +533,54 @@ server call never showed it. The guard is now taken in a statement of its own;
 `checking_a_live_connection_returns_rather_than_deadlocking` reproduces the hang (it times
 out on the old line) and passes on the new one, and two Checks of the live Navidrome in a
 row now return in 6ms.
+
+## M7 decisions -- smart playlists
+
+45. **Rules are evaluated by `app/src/smart.ts`, on both shells, beside `search`.** The rows
+    are the same array on both shells already, so "which tracks does this rule match" has
+    one implementation; the desktop's index stores a smart playlist's rules as written
+    (`Playlist::rules`, opaque to Rust) and the web's IndexedDB likewise. A smart playlist
+    is evaluated every time it is played, against freshly read rows, so it is always what
+    the rules match *now*.
+46. **The library records listening history, locally** (user decision, 2026-11-29): per
+    row, the date it first appeared, a play count and the last play's start. A play is
+    counted by a third `ScrobbleTracker` -- the same half-or-four-minutes rule, never under
+    thirty seconds, in time actually heard -- held apart from the server's (server tracks
+    only) and the listening services' (which need an account). Desktop:
+    `plays::library_play_tick`, recording off the main thread because a scan holds the
+    library's lock. Web: a second `WasmScrobbler` and `libraryStore.recordPlay`. History
+    survives a rescan whatever happened to the file; a row from before M7 takes its file's
+    modification time as the day it was added rather than reading as added today.
+47. **Local library only** (user decision): Navidrome's own smart playlists already arrive
+    as ordinary server playlists in the Playlists tab, and matching the whole server
+    catalogue client-side would mean mirroring it.
+48. **The rule set:** match all or any; text rules (artist, album, album artist, title,
+    genre, format) that ignore case and accents, with "genre is" matching one genre of a
+    list like `Rock; Pop`; number rules (year, length in minutes, plays) where a missing
+    value matches nothing; date rules (last played, added) in or not in the last N days,
+    "not in" including never, plus "never". Nine orders (random by Fisher-Yates, artist /
+    album / track, album / track, title, year, most and least played, recently played and
+    added) and a limit in tracks, minutes or hours -- a time limit fills without going over,
+    skipping a track that would, and leaves out tracks of unknown length, which would
+    otherwise all fit. Stored rules are read only as far as they make sense (`readRules`).
+49. **The editor sits with the saved playlists** in the library panel: "New smart playlist"
+    beside "Save queue as", a rule per line, and the number of tracks the rules match now
+    (and their length) updated as they are edited. A smart playlist's row says "smart" and
+    its live count, and has an Edit button.
+
+## M7 -- built, awaiting a live look (2026-11-29)
+
+- `player-core::library`: `LibraryTrack::{added, plays, last_played}`, `Playlist::rules`,
+  history carried through `scan`, `record_play`, and the pre-M7 backfill on open.
+- Desktop: `src-tauri/src/plays.rs`. Web: `libraryStore` (the fields, the rescan merge,
+  `recordPlay`), `library.playTick` (both shells' entry, called from App's one-second tick).
+- `smart.ts` (the rules), `SmartPlaylistEditor.tsx`, `LibraryPanel.tsx` (create, edit,
+  play).
+
+Verified: two new unit tests in `library.rs` (history through a rescan of a changed file and
+a reopen; a pre-M7 index backfilled), **26/26** at `/smart.html` in a real browser (every
+field, operator, order and limit against known answers, then a play counted by the rule
+through wasm landing on a row in this browser's IndexedDB and surviving a rescan), and on
+the desktop over the debug port: a 20-second fixture correctly earning no play, a play
+counted at the halfway point landing on its row, kept across a rescan, and a smart
+playlist's rules round-tripping through the index. The editor drawn in the web build.

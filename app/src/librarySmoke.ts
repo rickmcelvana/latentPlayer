@@ -335,7 +335,14 @@ async function run(): Promise<void> {
 
   // Search is one implementation for both shells (M7 decision 3): by this
   // point both hold the same array of rows, so the same function filters them.
-  const rows: LibraryTrack[] = afterRescan.map((row) => ({ ...row, loudness: row.loudness ?? null, path: null }));
+  const rows: LibraryTrack[] = afterRescan.map((row) => ({
+    ...row,
+    loudness: row.loudness ?? null,
+    path: null,
+    added: row.added ?? null,
+    plays: row.plays ?? 0,
+    lastPlayed: row.lastPlayed ?? null,
+  }));
   const byArtist = search(rows, "vectorscopes");
   const byTwoWords = search(rows, "phosphor decay");
   check(

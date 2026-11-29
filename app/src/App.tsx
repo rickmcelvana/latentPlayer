@@ -6,6 +6,7 @@ import { TransportIcon } from "./controls";
 import { formatTime } from "./time";
 import { MiniPlayer } from "./MiniPlayer";
 import { LyricsPanel } from "./LyricsPanel";
+import { playTick } from "./library";
 import "./App.css";
 import { isTauri } from "./isTauri";
 import { pickAudioFiles } from "./nativePlayer";
@@ -240,6 +241,8 @@ function App() {
       // A local file goes to the listening services instead (Phase 4 M4
       // decision 26); a server track is passed as nothing playing there.
       void listenTick(track, position, duration, playing).catch(() => {});
+      // Play counts for smart playlists (Phase 4 M7), on the same rule.
+      void playTick(track, position, duration, playing).catch(() => {});
       // The OS's idea of the position, on the same second (Phase 4 M1 decision 5).
       setMediaPlayback(playing, position, duration);
     }, SCROBBLE_TICK_MS);

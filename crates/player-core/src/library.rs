@@ -75,6 +75,19 @@ pub struct LibraryTrack {
     pub file_size: Option<u64>,
     #[serde(default)]
     pub modified: Option<u64>,
+    /// When this row first appeared in the library, in seconds since the epoch
+    /// (Phase 4 M7) -- what "recently added" means. A row from before M7 takes
+    /// its file's modification time, the nearest thing to an answer it has.
+    #[serde(default)]
+    pub added: Option<u64>,
+    /// How many times this file has been played through, counted by the same rule
+    /// a scrobble is (half the track or four minutes), and when the last one
+    /// began (seconds since the epoch). This machine's history only (M7
+    /// decision 46); both survive a rescan, whatever happened to the file.
+    #[serde(default)]
+    pub plays: u32,
+    #[serde(default)]
+    pub last_played: Option<u64>,
 }
 
 /// What ReplayGain knows about a library file (Phase 4 M2b).
@@ -114,6 +127,13 @@ pub struct Playlist {
     /// `LibraryTrack::id`s, in order. References rather than copies, so fixing
     /// a tag fixes it everywhere it appears (M7 decision 7).
     pub track_ids: Vec<String>,
+    /// A smart playlist's rules (Phase 4 M7), when this is one -- then
+    /// `track_ids` is unused and the tracks are whatever the rules match each
+    /// time it is loaded. Kept as the frontend wrote it: the rules are
+    /// evaluated by `app/src/smart.ts` on both shells, beside search, and this
+    /// index only has to remember them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<serde_json::Value>,
 }
 
 /// What a scan found. Reported rather than inferred from the row count,
@@ -177,7 +197,9 @@ impl Library {
             .filter(|index| index.version == INDEX_VERSION)
             .unwrap_or_default();
 
-        Ok(Self { root, index })
+        let mut library = Self { root, index };
+        library.backfill_added();
+        Ok(library)
     }
 
     pub fn tracks(&self) -> &[LibraryTrack] {
@@ -246,6 +268,21 @@ impl Library {
             }
         }
 
+        // Listening history survives a rescan whatever happened to the file (M7):
+        // a retagged file is still the file that was played. A row seen for the
+        // first time was added now.
+        let now = now_seconds();
+        for track in &mut scanned {
+            match self.index.tracks.iter().find(|old| old.id == track.id) {
+                Some(old) => {
+                    track.added = old.added.or(old.modified).or(Some(now));
+                    track.plays = old.plays;
+                    track.last_played = old.last_played;
+                }
+                None => track.added = Some(now),
+            }
+        }
+
         // Everything previously found under this folder is replaced by what is
         // there now, and rows from other folders are left alone.
         self.index
@@ -260,6 +297,29 @@ impl Library {
 
         self.save()?;
         Ok(summary)
+    }
+
+    /// Counts one play of row `id`, begun at `at` (seconds since the epoch).
+    /// False when there is no such row -- its folder forgotten mid-track.
+    pub fn record_play(&mut self, id: &str, at: u64) -> bool {
+        match self.index.tracks.iter_mut().find(|track| track.id == id) {
+            Some(track) => {
+                track.plays = track.plays.saturating_add(1);
+                track.last_played = Some(track.last_played.map_or(at, |last| last.max(at)));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Rows from before M7 have no `added`; their file's modification time is
+    /// the closest answer, and better than every old row reading as added today.
+    fn backfill_added(&mut self) {
+        for track in &mut self.index.tracks {
+            if track.added.is_none() {
+                track.added = track.modified;
+            }
+        }
     }
 
     /// Forgets a folder and every row under it. The files themselves are not
@@ -389,6 +449,10 @@ impl Library {
             loudness: tags.replay_gain.has_gain().then_some(Loudness::Tagged),
             file_size: stamp.size,
             modified: stamp.modified,
+            // History is the scan's business, which knows the previous row.
+            added: None,
+            plays: 0,
+            last_played: None,
         })
     }
 }
@@ -412,6 +476,12 @@ pub fn file_stamp(path: &Path) -> FileStamp {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs()),
     }
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn index_path(root: &Path) -> PathBuf {
@@ -602,6 +672,64 @@ mod tests {
         );
     }
 
+    /// Phase 4 M7: plays and the date a row arrived survive a rescan, even of a
+    /// file that changed, and a new row is added now.
+    #[test]
+    fn listening_history_survives_a_rescan() {
+        let music = TempDir::new("music");
+        write_wav(&music.path().join("a.wav"), 4_410);
+        let store = TempDir::new("store");
+        let mut library = Library::open(store.path()).unwrap();
+        library.scan(music.path()).unwrap();
+        let id = library.tracks()[0].id.clone();
+        let added = library.tracks()[0].added.expect("a new row is added now");
+        assert!(added > 1_700_000_000);
+
+        assert!(library.record_play(&id, 1_000));
+        assert!(
+            library.record_play(&id, 900),
+            "an earlier start still counts"
+        );
+        assert!(!library.record_play("no-such-row", 1_000));
+        assert_eq!(library.tracks()[0].plays, 2);
+        assert_eq!(library.tracks()[0].last_played, Some(1_000));
+
+        // The file changes (retagged, re-encoded): still the file that was played.
+        write_wav(&music.path().join("a.wav"), 8_820);
+        write_wav(&music.path().join("b.wav"), 4_410);
+        library.scan(music.path()).unwrap();
+        let a = library.tracks().iter().find(|t| t.id == id).unwrap();
+        assert_eq!(
+            (a.plays, a.last_played, a.added),
+            (2, Some(1_000), Some(added))
+        );
+        let b = library.tracks().iter().find(|t| t.id != id).unwrap();
+        assert_eq!((b.plays, b.last_played), (0, None));
+        assert!(b.added.is_some());
+
+        library.save().unwrap();
+        let reopened = Library::open(store.path()).unwrap();
+        let a = reopened.tracks().iter().find(|t| t.id == id).unwrap();
+        assert_eq!(a.plays, 2, "and it persists");
+    }
+
+    /// A row written before M7 reads with its file's modification time as the
+    /// day it was added, rather than none.
+    #[test]
+    fn rows_from_before_m7_take_their_file_time_as_added() {
+        let store = TempDir::new("store");
+        let old = r#"{"version":1,"folders":[],"playlists":[],"tracks":[
+            {"id":"x","path":"/m/x.wav","fileName":"x.wav","title":null,"artist":null,
+             "album":null,"albumArtist":null,"genre":null,"trackNumber":null,
+             "discNumber":null,"year":null,"durationSeconds":null,"sampleRate":null,
+             "channels":null,"coverId":null,"modified":1600000000}]}"#;
+        fs::write(index_path(store.path()), old).unwrap();
+        let library = Library::open(store.path()).unwrap();
+        let row = &library.tracks()[0];
+        assert_eq!(row.added, Some(1_600_000_000));
+        assert_eq!(row.plays, 0);
+    }
+
     #[test]
     fn a_measurement_lands_on_its_row_and_survives_a_rescan_of_the_same_file() {
         // Phase 4 M2b, decision 14: measured once, kept while the file is the
@@ -695,6 +823,7 @@ mod tests {
                     id: "p1".into(),
                     name: "Evening".into(),
                     track_ids: vec![library.tracks()[0].id.clone()],
+                    ..Default::default()
                 })
                 .unwrap();
         }
@@ -744,6 +873,7 @@ mod tests {
                 id: "p1".into(),
                 name: "First".into(),
                 track_ids: vec![],
+                ..Default::default()
             })
             .unwrap();
         library
@@ -751,6 +881,7 @@ mod tests {
                 id: "p1".into(),
                 name: "Renamed".into(),
                 track_ids: vec!["t1".into()],
+                ..Default::default()
             })
             .unwrap();
 
