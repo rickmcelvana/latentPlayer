@@ -1524,33 +1524,45 @@ pub fn measure_replay_gain(bytes: Vec<u8>, extension_hint: Option<String>) -> Ve
 }
 
 /// The listening services' state for the web shell (Phase 4 M4): the tracker
-/// that decides when a play counts and the queue every play goes into first --
-/// the same two `player_core` pieces the desktop's `listens.rs` holds, so the
-/// shells cannot disagree about what was played. The worker-free half: no
-/// network here, `listensWeb.ts` sends what this builds.
+/// that decides when a play counts and the queues every play goes into first --
+/// the same `player_core` pieces the desktop's `listens.rs` holds, so the shells
+/// cannot disagree about what was played. No network here: `listensWeb.ts` sends
+/// what this builds.
+///
+/// Services are named by their ids, `"listenbrainz"` and `"lastfm"`.
 #[wasm_bindgen]
 pub struct WasmListens {
     tracker: player_core::subsonic::ScrobbleTracker,
-    queue: player_core::listens::ListenQueue,
+    queues: player_core::listens::Queues,
+    /// The play last announced as now playing, for the per-service bodies.
+    now_playing: Option<player_core::listens::Listen>,
+}
+
+fn service(id: &str) -> Result<player_core::listens::Service, JsValue> {
+    player_core::listens::Service::from_id(id)
+        .ok_or_else(|| JsValue::from_str(&format!("no such listening service: {id}")))
 }
 
 #[wasm_bindgen]
 impl WasmListens {
-    /// Starts from a queue saved by `queue_json`, or an empty one.
+    /// Starts from queues saved by `queue_json` (M4a's single queue included),
+    /// or empty ones.
     #[wasm_bindgen(constructor)]
     pub fn new(queue_json: Option<String>) -> WasmListens {
         WasmListens {
             tracker: player_core::subsonic::ScrobbleTracker::new(),
-            queue: queue_json
-                .map(|json| player_core::listens::ListenQueue::from_json(&json))
+            queues: queue_json
+                .map(|json| player_core::listens::Queues::from_json(&json))
                 .unwrap_or_default(),
+            now_playing: None,
         }
     }
 
-    /// One second of playback of a local file. Answers with what to do:
-    /// `"nowPlaying:<body>"` (send that body, best effort) and `"queued"` (a
-    /// play went into the queue; save it and flush). A track without an artist
-    /// and a title earns nothing (decision 31).
+    /// One second of playback of a local file. `services` names the services
+    /// with an account (comma-separated ids); a play is queued for each.
+    /// Answers with what happened: `"nowPlaying"` (send `now_playing_*` to the
+    /// services, best effort) and `"queued"` (save the queues and flush). A
+    /// track without an artist and a title earns nothing (decision 31).
     #[allow(clippy::too_many_arguments)]
     pub fn tick(
         &mut self,
@@ -1562,9 +1574,9 @@ impl WasmListens {
         duration_seconds: f64,
         playing: bool,
         now_ms: f64,
+        services: &str,
     ) -> Vec<String> {
-        use player_core::listens::listenbrainz::{submit_body, ListenType};
-        use player_core::listens::Listen;
+        use player_core::listens::{Listen, Service};
         use player_core::subsonic::ScrobbleAction;
         let now_ms = now_ms.max(0.0) as u64;
         let actions = self.tracker.observe(
@@ -1574,6 +1586,7 @@ impl WasmListens {
             playing,
             now_ms,
         );
+        let targets: Vec<Service> = services.split(',').filter_map(Service::from_id).collect();
         let mut out = Vec::new();
         for action in actions {
             let started_ms = match action {
@@ -1590,48 +1603,145 @@ impl WasmListens {
                 continue;
             };
             match action {
-                ScrobbleAction::NowPlaying { .. } => out.push(format!(
-                    "nowPlaying:{}",
-                    submit_body(ListenType::PlayingNow, &[listen])
-                )),
-                ScrobbleAction::Submit { .. } => {
-                    self.queue.push(listen);
+                ScrobbleAction::NowPlaying { .. } => {
+                    self.now_playing = Some(listen);
+                    out.push("nowPlaying".to_string());
+                }
+                ScrobbleAction::Submit { .. } if !targets.is_empty() => {
+                    for &target in &targets {
+                        self.queues.get_mut(target).push(listen.clone());
+                    }
                     out.push("queued".to_string());
                 }
+                ScrobbleAction::Submit { .. } => {}
             }
         }
         out
     }
 
-    #[wasm_bindgen(getter)]
-    pub fn pending(&self) -> u32 {
-        self.queue.len() as u32
+    /// Plays waiting for `service`.
+    pub fn pending(&self, service_id: &str) -> Result<u32, JsValue> {
+        Ok(self.queues.get(service(service_id)?).len() as u32)
     }
 
-    /// The queue, for IndexedDB.
+    /// The queues, for IndexedDB.
     pub fn queue_json(&self) -> String {
-        self.queue.to_json()
+        self.queues.to_json()
     }
 
-    /// The body for the oldest batch, or `None` when nothing is waiting. Its
-    /// size is `batch_len`; pass that to `sent` once the service accepts it.
-    pub fn next_batch_body(&self) -> Option<String> {
+    /// How many plays the next batch for `service` holds; pass it to `sent`
+    /// once the service accepts the batch.
+    pub fn batch_len(&self, service_id: &str) -> Result<u32, JsValue> {
+        let service = service(service_id)?;
+        Ok(self.queues.get(service).batch(service.batch()).len() as u32)
+    }
+
+    /// ListenBrainz's next batch as its JSON body, or `None` when nothing waits.
+    pub fn listenbrainz_batch(&self) -> Option<String> {
         use player_core::listens::listenbrainz::{submit_body, ListenType, BATCH};
-        let batch = self.queue.batch(BATCH);
+        use player_core::listens::Service;
+        let batch = self.queues.get(Service::ListenBrainz).batch(BATCH);
         (!batch.is_empty()).then(|| submit_body(ListenType::Plays, batch))
     }
 
-    #[wasm_bindgen(getter)]
-    pub fn batch_len(&self) -> u32 {
-        self.queue
-            .batch(player_core::listens::listenbrainz::BATCH)
-            .len() as u32
+    /// Last.fm's next batch as a signed form body, or `None` when nothing waits.
+    pub fn lastfm_batch(&self, api_key: &str, secret: &str, session_key: &str) -> Option<String> {
+        use player_core::listens::lastfm::{encode_params, scrobble_params, BATCH};
+        use player_core::listens::Service;
+        let key = lastfm_key(api_key, secret)?;
+        let batch = self.queues.get(Service::LastFm).batch(BATCH);
+        (!batch.is_empty()).then(|| encode_params(&scrobble_params(&key, session_key, batch)))
     }
 
-    /// Forgets the oldest `n` plays, once sent.
-    pub fn sent(&mut self, n: u32) {
-        self.queue.remove(n as usize);
+    /// Forgets the oldest `n` of `service`'s plays, once sent.
+    pub fn sent(&mut self, service_id: &str, n: u32) -> Result<(), JsValue> {
+        self.queues.get_mut(service(service_id)?).remove(n as usize);
+        Ok(())
     }
+
+    /// The now-playing body for ListenBrainz.
+    pub fn now_playing_listenbrainz(&self) -> Option<String> {
+        use player_core::listens::listenbrainz::{submit_body, ListenType};
+        let listen = self.now_playing.as_ref()?;
+        Some(submit_body(
+            ListenType::PlayingNow,
+            std::slice::from_ref(listen),
+        ))
+    }
+
+    /// The now-playing form body for Last.fm.
+    pub fn now_playing_lastfm(
+        &self,
+        api_key: &str,
+        secret: &str,
+        session_key: &str,
+    ) -> Option<String> {
+        use player_core::listens::lastfm::{encode_params, now_playing_params};
+        let key = lastfm_key(api_key, secret)?;
+        let listen = self.now_playing.as_ref()?;
+        Some(encode_params(&now_playing_params(
+            &key,
+            session_key,
+            listen,
+        )))
+    }
+}
+
+fn lastfm_key(api_key: &str, secret: &str) -> Option<player_core::listens::lastfm::AppKey> {
+    player_core::listens::lastfm::AppKey::from_parts(Some(api_key), Some(secret))
+}
+
+/// Last.fm's endpoint, for GETs (`?` + a query) and POSTs alike.
+#[wasm_bindgen]
+pub fn lastfm_api_root() -> String {
+    player_core::listens::lastfm::API_ROOT.to_string()
+}
+
+/// The signed query string for `auth.getToken`.
+#[wasm_bindgen]
+pub fn lastfm_token_query(api_key: &str, secret: &str) -> Result<String, JsValue> {
+    use player_core::listens::lastfm::{encode_params, get_token_params};
+    let key = lastfm_key(api_key, secret).ok_or_else(|| JsValue::from_str("no Last.fm key"))?;
+    Ok(encode_params(&get_token_params(&key)))
+}
+
+/// The page where the listener approves `token`.
+#[wasm_bindgen]
+pub fn lastfm_auth_url(api_key: &str, token: &str) -> String {
+    let key = player_core::listens::lastfm::AppKey {
+        api_key: api_key.to_string(),
+        secret: String::new(),
+    };
+    player_core::listens::lastfm::auth_url(&key, token)
+}
+
+/// The signed query string for `auth.getSession`.
+#[wasm_bindgen]
+pub fn lastfm_session_query(api_key: &str, secret: &str, token: &str) -> Result<String, JsValue> {
+    use player_core::listens::lastfm::{encode_params, get_session_params};
+    let key = lastfm_key(api_key, secret).ok_or_else(|| JsValue::from_str("no Last.fm key"))?;
+    Ok(encode_params(&get_session_params(&key, token)))
+}
+
+/// Reads `auth.getToken`'s answer, failing as `listenbrainz_read_validate` does.
+#[wasm_bindgen]
+pub fn lastfm_read_token(status: u16, body: &str) -> Result<String, JsValue> {
+    player_core::listens::lastfm::parse_token(status, body).map_err(listen_error)
+}
+
+/// Reads `auth.getSession`'s answer: `[user, sessionKey]`, or `undefined` while
+/// the token is not yet approved.
+#[wasm_bindgen]
+pub fn lastfm_read_session(status: u16, body: &str) -> Result<Option<Vec<String>>, JsValue> {
+    player_core::listens::lastfm::parse_session(status, body)
+        .map(|session| session.map(|s| vec![s.user, s.key]))
+        .map_err(listen_error)
+}
+
+/// Reads a write's answer (`track.scrobble`, `track.updateNowPlaying`).
+#[wasm_bindgen]
+pub fn lastfm_read_write(status: u16, body: &str) -> Result<(), JsValue> {
+    player_core::listens::lastfm::parse_write(status, body).map_err(listen_error)
 }
 
 #[wasm_bindgen]
@@ -1671,6 +1781,13 @@ fn listen_error(error: player_core::listens::ListenError) -> JsValue {
         &js,
         &JsValue::from_str("transient"),
         &JsValue::from_bool(error.is_transient()),
+    );
+    // Whether a queue may drop the batch: only a refusal in the service's own
+    // words, never an answer it could not read (`ListenError::refuses_the_plays`).
+    let _ = js_sys::Reflect::set(
+        &js,
+        &JsValue::from_str("refuses"),
+        &JsValue::from_bool(error.refuses_the_plays()),
     );
     js.into()
 }

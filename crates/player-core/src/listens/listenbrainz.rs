@@ -109,20 +109,30 @@ pub fn parse_submit(status: u16, body: &str) -> Result<(), ListenError> {
 /// The status and the JSON together: a 401 is the credentials whatever the body
 /// says, any other non-2xx is the service's own error with its message.
 fn read(status: u16, body: &str) -> Result<Value, ListenError> {
-    let value: Option<Value> = serde_json::from_str(body).ok();
-    let said = |fallback: &str| {
-        value
-            .as_ref()
-            .map_or(fallback.to_string(), |v| message(v, fallback))
+    // Not the API's JSON at all: a bot check or a proxy in the way, whatever the
+    // status says. Transient, so the plays wait rather than go.
+    let Ok(value) = serde_json::from_str::<Value>(body) else {
+        return Err(not_the_api(status));
     };
     match status {
-        200..=299 => value.ok_or_else(|| ListenError::Malformed(format!("not JSON: {body}"))),
-        401 | 403 => Err(ListenError::Credentials(said("the token was refused"))),
+        200..=299 => Ok(value),
+        401 | 403 => Err(ListenError::Credentials(message(
+            &value,
+            "the token was refused",
+        ))),
         _ => Err(ListenError::Http {
             status,
-            message: said("no message"),
+            message: message(&value, "no message"),
         }),
     }
+}
+
+/// The error for an answer that is not the API's: transient by construction.
+pub(crate) fn not_the_api(status: u16) -> ListenError {
+    ListenError::Transport(format!(
+        "the service answered HTTP {status} with a web page rather than the API \
+         (a browser check or a proxy); trying again later"
+    ))
 }
 
 fn message(value: &Value, fallback: &str) -> String {
@@ -222,10 +232,18 @@ mod tests {
             parse_submit(400, r#"{"error":"bad"}"#),
             Err(ListenError::Http { status: 400, .. })
         ));
-        assert!(matches!(
-            parse_submit(200, "<html>"),
-            Err(ListenError::Malformed(_))
-        ));
+        let page =
+            parse_submit(200, "<!DOCTYPE html><title>Verifying your browser</title>").unwrap_err();
+        assert!(
+            page.is_transient() && !page.refuses_the_plays(),
+            "a bot check keeps the plays"
+        );
+        let page = parse_submit(403, "<html>blocked</html>").unwrap_err();
+        assert_eq!(
+            page.kind(),
+            "transport",
+            "an HTML 403 is not the token being refused"
+        );
     }
 
     #[test]

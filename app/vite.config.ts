@@ -46,6 +46,14 @@ export default defineConfig(({ command, isPreview }) => ({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __COMMIT_SHA__: JSON.stringify(process.env.VITE_COMMIT_SHA ?? getCommitSha()),
+    // Last.fm's application key (Phase 4 M4b decision 33): the same two
+    // variables the desktop build reads, set from GitHub Actions secrets for a
+    // release and never committed. Empty means this build does not offer
+    // Last.fm. A web page cannot keep a secret from its own visitors, so this
+    // is a secret from the repository, not from someone reading the bundle --
+    // exactly as it is in the desktop binary.
+    __LASTFM_API_KEY__: JSON.stringify(process.env.LATENT_LASTFM_API_KEY ?? ''),
+    __LASTFM_SECRET__: JSON.stringify(process.env.LATENT_LASTFM_SECRET ?? ''),
   },
   server: {
     // 5173 unless something already has it (`cargo tauri dev` expects that

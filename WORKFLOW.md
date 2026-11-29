@@ -40,6 +40,15 @@ cargo tauri dev                                    # desktop dev build (see gotc
 - **Service worker / PWA:** `sw-plugin.ts` writes `dist/sw.js` from `sw.template.js` at the
   end of a build; both files are identical in latent-mixing and latent-mastering, so change
   them in all three. Only production web builds register it (`src/main.tsx`).
+- **Last.fm key (Phase 4 M4b):** Last.fm is offered only by a build that has an application
+  key, read from `LATENT_LASTFM_API_KEY` and `LATENT_LASTFM_SECRET` at build time --
+  `option_env!` in `src-tauri/src/listens.rs`, vite's `define` for the frontend. For a
+  release they come from the repository secrets of the same names (`release.yml`); for a
+  local build, set them in your own environment before `cargo tauri dev`/`npm run dev`
+  (Cargo rebuilds when they change; restart vite). Never commit them. Without them the
+  Listening history panel says Last.fm is not available in this build. The key comes from
+  an API account at last.fm/api/account/create; the callback URL can be left empty, since
+  sign-in polls `auth.getSession` instead of using one.
 - **Icons:** `app/scripts/icons.mjs` is the one source -- favicon, PWA icons, manifest and
   `src-tauri/icons/app-icon.png`. After changing the mark: `cd app && npm i --no-save sharp
   && node scripts/icons.mjs`, then `cargo tauri icon src-tauri/icons/app-icon.png` from the

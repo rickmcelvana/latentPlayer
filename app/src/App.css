@@ -1113,6 +1113,13 @@ input[type="range"] {
 .server-panel {
   font-size: 13px;
 
+  /* One listening service in the listening-history panel (Phase 4 M4b). */
+  .listens-service {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
   .server-header {
     display: flex;
     align-items: baseline;

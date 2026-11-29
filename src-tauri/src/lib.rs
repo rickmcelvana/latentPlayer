@@ -1295,6 +1295,9 @@ pub fn run() {
         // itself is registered and unregistered around fullscreen rather than
         // held for the session -- see `fullscreen_exit_key`.
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        // Opens the Last.fm approval page and the services' settings pages in
+        // the system browser (Phase 4 M4b), from Rust only.
+        .plugin(tauri_plugin_opener::init())
         .manage(SharedPlayback::default())
         .manage(SharedEq::new(Mutex::new(EqSettings::flat())))
         .manage(SharedReplayGain::default())
@@ -1345,7 +1348,10 @@ pub fn run() {
             servers::server_scrobble_tick,
             listens::listens_state,
             listens::listenbrainz_connect,
-            listens::listenbrainz_disconnect,
+            listens::lastfm_begin,
+            listens::lastfm_finish,
+            listens::listens_disconnect,
+            listens::open_service_page,
             listens::listen_tick,
             servers::server_state,
             servers::connect_server,

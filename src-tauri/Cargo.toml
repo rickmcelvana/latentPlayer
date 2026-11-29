@@ -45,6 +45,7 @@ tauri-plugin-global-shortcut = "2.3.2"
 # (tasks/phase-4.md decisions 1-2). zbus rather than dbus for the same reason
 # as keyring below: a Linux build needs no libdbus headers.
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+tauri-plugin-opener = "2"
 
 # Phase 2 M1: the Subsonic secret goes to the OS credential store rather than
 # beside the library index, because the token scheme means this client has to

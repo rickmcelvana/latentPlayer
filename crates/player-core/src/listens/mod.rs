@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod http;
+pub mod lastfm;
 pub mod listenbrainz;
 
 /// One play, as every service describes it.
@@ -119,6 +120,83 @@ impl ListenQueue {
     }
 }
 
+/// The services a play can go to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Service {
+    ListenBrainz,
+    LastFm,
+}
+
+impl Service {
+    pub const ALL: [Service; 2] = [Service::ListenBrainz, Service::LastFm];
+
+    /// The name both shells use for it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Service::ListenBrainz => "listenbrainz",
+            Service::LastFm => "lastfm",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+
+    /// Plays per request.
+    pub fn batch(self) -> usize {
+        match self {
+            Service::ListenBrainz => listenbrainz::BATCH,
+            Service::LastFm => lastfm::BATCH,
+        }
+    }
+}
+
+/// One queue per service (M4b): a play goes to each service that is set up,
+/// and each sends at its own pace -- one being down must not hold up the other.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Queues {
+    #[serde(default)]
+    listenbrainz: ListenQueue,
+    #[serde(default)]
+    lastfm: ListenQueue,
+}
+
+impl Queues {
+    /// Reads queues back. M4a's file held a single queue, which was
+    /// ListenBrainz's, and is read as that; anything unreadable is empty.
+    pub fn from_json(json: &str) -> Self {
+        let value: serde_json::Value = match serde_json::from_str(json) {
+            Ok(value) => value,
+            Err(_) => return Self::default(),
+        };
+        if value.get("pending").is_some() {
+            return Self {
+                listenbrainz: ListenQueue::from_json(json),
+                lastfm: ListenQueue::default(),
+            };
+        }
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    pub fn get(&self, service: Service) -> &ListenQueue {
+        match service {
+            Service::ListenBrainz => &self.listenbrainz,
+            Service::LastFm => &self.lastfm,
+        }
+    }
+
+    pub fn get_mut(&mut self, service: Service) -> &mut ListenQueue {
+        match service {
+            Service::ListenBrainz => &mut self.listenbrainz,
+            Service::LastFm => &mut self.lastfm,
+        }
+    }
+}
+
 /// Why a request to a listening service did not succeed, in terms of what to do
 /// about it -- the `subsonic::FailureKind` idea, for these services.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -130,21 +208,45 @@ pub enum ListenError {
     /// flushing: sending the same plays with the same token again is pointless.
     #[error("the service did not accept the credentials: {0}")]
     Credentials(String),
-    /// The service answered with an error of its own.
+    /// The service answered with an error of its own, in its own JSON.
     #[error("the service answered HTTP {status}: {message}")]
     Http { status: u16, message: String },
     #[error("the service's answer could not be read: {0}")]
     Malformed(String),
+    /// The service answered with an error code of its own (Last.fm's), and
+    /// whether that code means "try again later".
+    #[error("the service refused: {message} (error {code})")]
+    Service {
+        code: u32,
+        message: String,
+        transient: bool,
+    },
 }
 
 impl ListenError {
     /// Worth sending again later: the network, or the service being briefly
     /// unwell or rate limiting. A 4xx other than those is the request itself.
+    ///
+    /// An answer that is not the API's JSON at all -- a "verifying your browser"
+    /// page, a proxy's error page -- is `Transport`, so transient, whatever its
+    /// status: ListenBrainz has been seen serving a bot check to the desktop
+    /// client intermittently, and a play must never be dropped over one.
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Transport(_) => true,
             Self::Http { status, .. } => *status >= 500 || *status == 408 || *status == 429,
+            Self::Service { transient, .. } => *transient,
             Self::Credentials(_) | Self::Malformed(_) => false,
+        }
+    }
+
+    /// Whether a failure means the service looked at these plays and refused them
+    /// for themselves -- the only failure a queue may drop a batch for, since
+    /// sending it again would be refused again. Everything else keeps the plays.
+    pub fn refuses_the_plays(&self) -> bool {
+        match self {
+            Self::Http { .. } | Self::Service { .. } => !self.is_transient(),
+            Self::Transport(_) | Self::Credentials(_) | Self::Malformed(_) => false,
         }
     }
 
@@ -156,6 +258,7 @@ impl ListenError {
             Self::Credentials(_) => "credentials",
             Self::Http { .. } => "http",
             Self::Malformed(_) => "malformed",
+            Self::Service { .. } => "service",
         }
     }
 }
@@ -232,6 +335,36 @@ mod tests {
         q.push(listen(1));
         assert_eq!(ListenQueue::from_json(&q.to_json()), q);
         assert!(ListenQueue::from_json("not json").is_empty());
+    }
+
+    #[test]
+    fn m4a_s_single_queue_is_read_as_listenbrainz_s() {
+        let mut old = ListenQueue::new();
+        old.push(listen(3));
+        let queues = Queues::from_json(&old.to_json());
+        assert_eq!(queues.get(Service::ListenBrainz).len(), 1);
+        assert!(queues.get(Service::LastFm).is_empty());
+        let mut both = Queues::default();
+        both.get_mut(Service::LastFm).push(listen(4));
+        assert_eq!(Queues::from_json(&both.to_json()), both);
+        assert_eq!(Queues::from_json("garbage"), Queues::default());
+    }
+
+    #[test]
+    fn only_a_refusal_in_the_service_s_own_words_drops_plays() {
+        assert!(ListenError::Http {
+            status: 400,
+            message: String::new()
+        }
+        .refuses_the_plays());
+        assert!(!ListenError::Http {
+            status: 503,
+            message: String::new()
+        }
+        .refuses_the_plays());
+        assert!(!ListenError::Malformed("x".into()).refuses_the_plays());
+        assert!(!ListenError::Transport("x".into()).refuses_the_plays());
+        assert!(!ListenError::Credentials("x".into()).refuses_the_plays());
     }
 
     #[test]

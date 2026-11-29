@@ -85,6 +85,12 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Last.fm's application key (Phase 4 M4b decision 33), baked into the
+          # build by option_env! (desktop) and vite's define (frontend). Repository
+          # secrets, never committed; a release made without them simply does
+          # not offer Last.fm.
+          LATENT_LASTFM_API_KEY: ${{ secrets.LATENT_LASTFM_API_KEY }}
+          LATENT_LASTFM_SECRET: ${{ secrets.LATENT_LASTFM_SECRET }}
         with:
           tagName: v__VERSION__
           releaseName: 'Latent Player v__VERSION__'

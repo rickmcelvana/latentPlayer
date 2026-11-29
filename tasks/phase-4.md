@@ -358,3 +358,44 @@ endpoints, both answers have exactly the shapes the parser reads, and the deskto
 
 What needed a person: a real ListenBrainz account -- connecting with its token, and a
 local track appearing in its history at the right time.
+
+## M4b -- Last.fm, built and waiting for an application key (2026-11-29)
+
+The user's Last.fm API account is held up by Last.fm's email, so this was built and checked
+without one; it switches on when `LATENT_LASTFM_API_KEY` and `LATENT_LASTFM_SECRET` are set
+(WORKFLOW.md, "Last.fm key"; `release.yml` passes the repository secrets of those names).
+
+`listens/lastfm.rs` is the protocol: the signature (every parameter but `format`, sorted,
+name then value, the secret, MD5), `auth.getToken` / the approval page / `auth.getSession`
+(error 14 read as "not approved yet", not a failure), `track.updateNowPlaying` and
+`track.scrobble` (indexed fields, 50 a batch), percent-encoding, and errors read by Last.fm's
+code rather than the HTTP status (it answers 403 for most of them). `LastFmClient` in
+`listens/http.rs` sends them. The services now have **one queue each** (`Queues`, which
+reads M4a's single-queue file as ListenBrainz's), so one being down never holds the other
+up, and a play is queued only for services with an account. The desktop opens the approval
+page with `tauri-plugin-opener` (Rust side only; `open_service_page` allows only the two
+services' hosts), which also fixed the ListenBrainz settings link, dead in a webview until
+now. The web opens it in a tab claimed during the click.
+
+**A finding from the desktop run that changed M4a too:** ListenBrainz intermittently
+served the desktop client a "Verifying your browser" proof-of-work page in place of the
+API. M4a read that as "malformed", which its flush treated as permanent -- so a submit
+meeting one would have **dropped the plays**. Now any answer that is not the API's JSON is
+transient whatever its status, and a batch is dropped only on a refusal in the service's
+own words (`ListenError::refuses_the_plays`: a JSON 4xx or a non-retryable Last.fm code).
+The desktop client also identifies itself as `LatentPlayer/<version>`, as MetaBrainz asks.
+
+Verified without a key: 9 Last.fm unit tests (both signatures against MD5s computed
+independently with Python's hashlib, one over UTF-8 artist names), **3/3 `cargo test -p
+player-core --test lastfm_http`** (signed GETs for the auth calls, a signed form POST for
+the writes with nothing in the query string, a revoked session and an outage), **17/17 at
+`/listens.html`** (a stand-in key against fake ListenBrainz and Last.fm endpoints in the
+page: sign-in waiting for approval, a play reaching both with Last.fm's as a signed form,
+Last.fm down without holding up ListenBrainz, a refused session keeping its plays, a bot
+check keeping the play), and against the real Last.fm with no key: CORS allows the GET and
+the form POST from a browser, and the error shape is exactly what the parser reads. On the
+desktop, the user's ListenBrainz account validated through the refactor, and Last.fm says
+"Not available in this build".
+
+What needs a person: an application key, then signing in on both shells and a local track
+reaching their Last.fm profile.
