@@ -22,6 +22,29 @@ cd app && npm run dev                              # web dev server (localhost:5
 cargo tauri dev                                    # desktop dev build (see gotcha below)
 ```
 
+## Shipping: desktop installers, the web build, the icons
+
+- **Desktop installers:** `cargo tauri build` from the repo root, after `cd app && npm run
+  wasm` (the wasm module is generated and not committed, and the frontend imports it in
+  both shells). Installers land in `target/release/bundle/` (NSIS `.exe` and `.msi` on
+  Windows). The installed program is `latentPlayer` (`mainBinaryName`, pinned by a test
+  in `src-tauri/src/lib.rs`), the identifier `com.latentbeats.player`. Pushing a `v*` tag
+  runs `.github/workflows/release.yml`, which builds all four platforms into a draft
+  release; keep `version` in `Cargo.toml`, `tauri.conf.json` and `app/package.json` equal.
+- **Web build:** `cd app && npm run build` writes `app/dist/`, based at `/player/` (for
+  `app.latentbeats.com/player/`, beside `/mixing/` and `/mastering/`). `LATENT_BASE=/`
+  overrides it; a Tauri build always uses `/`, and `npm run dev` serves from `/` so the
+  smoke pages keep their addresses. Every runtime URL must go through
+  `import.meta.env.BASE_URL` or `%BASE_URL%`, never a bare `/...`. The server must send
+  COOP `same-origin` and COEP `require-corp`. `npm run preview` serves the build with both.
+- **Service worker / PWA:** `sw-plugin.ts` writes `dist/sw.js` from `sw.template.js` at the
+  end of a build; both files are identical in latent-mixing and latent-mastering, so change
+  them in all three. Only production web builds register it (`src/main.tsx`).
+- **Icons:** `app/scripts/icons.mjs` is the one source -- favicon, PWA icons, manifest and
+  `src-tauri/icons/app-icon.png`. After changing the mark: `cd app && npm i --no-save sharp
+  && node scripts/icons.mjs`, then `cargo tauri icon src-tauri/icons/app-icon.png` from the
+  root, and delete the `android/` and `ios/` folders it also writes.
+
 ## Reload the page after `npm run wasm`
 
 The dev server hot-reloads TypeScript; it does **not** reload the wasm module a

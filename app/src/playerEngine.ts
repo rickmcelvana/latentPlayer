@@ -128,7 +128,7 @@ function getWorker(): Worker {
 async function getAudioContext(): Promise<AudioContext> {
   if (!audioCtx) {
     audioCtx = new AudioContext();
-    await audioCtx.audioWorklet.addModule("/worklet/player-worklet.js");
+    await audioCtx.audioWorklet.addModule(`${import.meta.env.BASE_URL}worklet/player-worklet.js`);
   }
   return audioCtx;
 }

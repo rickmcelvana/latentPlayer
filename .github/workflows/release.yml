@@ -1,0 +1,99 @@
+name: Release
+
+# Builds the desktop installers and attaches them to a draft GitHub release. Runs on a
+# version tag push (`v*`) or by hand. Modelled on latentCreate's release.yml.
+#
+# Unsigned for now, like the rest of the Latent family: Windows SmartScreen and macOS
+# Gatekeeper will warn. Signing is a later task, gated on a Windows certificate and an
+# Apple Developer ID.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+          - platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+          - platform: ubuntu-22.04
+            args: ''
+          - platform: windows-latest
+            args: ''
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Tauri system dependencies (Linux only)
+        if: matrix.platform == 'ubuntu-22.04'
+        # Tauri's prerequisites, ALSA for cpal's audio output, and `patchelf` for the
+        # AppImage bundler.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            patchelf
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # wasm32 for the frontend's wasm module (the frontend imports it in both
+          # shells); the two macOS targets only on the macOS runners.
+          targets: ${{ matrix.platform == 'macos-latest' && 'wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-unknown-unknown' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      # The wasm module and the worklet are generated, not committed (app/.gitignore).
+      # `npm run build` (Tauri's beforeBuildCommand) bundles the worklet itself.
+      - name: Install frontend dependencies and build the wasm module
+        working-directory: app
+        run: |
+          npm ci
+          npm run wasm
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Latent Player v__VERSION__'
+          releaseBody: |
+            **Which file:** Windows: `x64-setup.exe` · macOS: `aarch64.dmg` (Apple Silicon) or `x64.dmg` (Intel) · Linux: `.AppImage`, `.deb` or `.rpm`.
+
+            **Builds are unsigned.** Windows SmartScreen: "More info" > "Run anyway". macOS: right-click the app > Open.
+
+            MilkDrop presets are not included: in the visualizer, choose MilkDrop > Add preset folder and point it at your own.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

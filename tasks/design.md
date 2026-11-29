@@ -173,3 +173,27 @@ and D3 exist, because the toggle is just a class on the same grid.
   Winamp skins as a Phase 4 nostalgia hook, not now).
 - Changing any visual's scene or the visualizer's behaviour -- this is chrome,
   not the renderer.
+
+## Status -- D1 revised, D2 and D3 done (2026-11-28)
+
+**D1 now follows the apps, not the site.** The palette above was the umbrella site's
+(`#0a0e1a` ground, `#2a3441` borders). The sibling *apps* -- latent-mixing and
+latent-mastering, whose `app/src/theme.css` is shared verbatim between them -- wear the
+GitHub-dark set instead (`--bg #0d1117`, `--border #30363d`, `--text #c9d1d9`,
+`--danger #f85149`), and the user asked for this app to match the other apps. `index.css`
+now carries those values under this app's existing names, the base type is 15px left-aligned
+rather than the Vite template's centred 18px with a 56px title, and `h2` is the family's
+`.card-title` (small, muted, uppercase).
+
+**D2 and D3 landed together.** `App.tsx` is now the family's shell: a header (mark, name,
+version stamp, link), a sticky now-playing bar with the transport and volume, then a
+two-column grid -- visualizer card left, queue/library/server cards right -- collapsing to
+one column under 960px, and a `<details>` Studio card holding the spectrum, EQ, goniometer,
+loudness and musical panels, its open state in localStorage (`latentPlayer.studioOpen`).
+Buttons are the family's `.btn` (panel-grey, accent border on hover) with a round accent
+play button. Every component kept its internals, as decision 5 required; the one exception
+to "placement and wrappers only" is the transport, whose Prev/Play/Next words became drawn
+glyphs.
+
+**Decision 4 is not done yet:** the server connection still sits in its own card under the
+library rather than inside it. D4 (the listen/studio toggle) remains deferred.

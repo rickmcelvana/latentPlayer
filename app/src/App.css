@@ -1,46 +1,228 @@
-.player {
+/* ---- app shell (tasks/design.md D2) ----
+   The Latent family's shell: a header with the mark, the name and the version stamp;
+   then this app's own persistent now-playing bar; then the visualizer forward and the
+   library beside it; then the studio instruments in one disclosure. */
+
+.app {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 48px 24px;
+  min-height: 100svh;
 }
 
-.subtitle {
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.app-mark {
+  width: 28px;
+  height: 28px;
+}
+
+.version-stamp {
+  font-size: 0.8125rem;
   color: var(--text);
-  margin-bottom: 24px;
+  font-variant-numeric: tabular-nums;
 }
 
-.controls {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-button {
-  font-size: 16px;
-  padding: 8px 16px;
-  border-radius: 6px;
+.header-link {
+  margin-left: auto;
+  font-size: 0.8125rem;
   color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: border-color 0.2s;
+  text-decoration: none;
 
-  &:hover:not(:disabled) {
-    border-color: var(--accent-border);
+  &:hover {
+    text-decoration: underline;
   }
-  &:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
+}
+
+.now-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(18rem, 2fr) auto;
+  align-items: center;
+  gap: 1rem 1.5rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
 }
 
 .now-playing {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  font-size: 0.9375rem;
+}
+
+.now-title {
   color: var(--text-h);
-  font-family: var(--mono);
-  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-empty {
+  color: var(--text);
+}
+
+.app-error {
+  margin: 0.75rem 1.5rem 0;
+}
+
+.app-main {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr);
+  align-items: start;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+}
+
+.side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .app-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .now-bar {
+    grid-template-columns: minmax(0, 1fr);
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-header,
+  .now-bar,
+  .app-main {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  .version-stamp {
+    display: none;
+  }
+}
+
+/* ---- cards: the family's .card ---- */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.875rem 1rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.studio {
+  margin: 0 1.5rem 1.5rem;
+
+  summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &::before {
+      content: "\25B8";
+      color: var(--text);
+      font-size: 0.75rem;
+      transition: transform 0.15s;
+    }
+  }
+
+  &[open] summary::before {
+    transform: rotate(90deg);
+  }
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr));
+  align-items: start;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+/* ---- buttons: the family's .btn ---- */
+
+button,
+.file-input {
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0.4rem 0.8rem;
+  border-radius: 4px;
+  color: var(--text-h);
+  background: var(--panel-hover);
+  border: 1px solid var(--border);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent-hover);
+  }
+  &:disabled {
+    color: var(--text);
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.btn-sm {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8125rem;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.icon-btn.play {
+  width: 2.75rem;
+  height: 2.75rem;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+
+  &:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: #fff;
+  }
+  &:disabled {
+    background: var(--border);
+    border-color: var(--border);
+    color: var(--text);
+  }
 }
 
 /* What to do about a server failure (M5). Its own line under the server's own
@@ -90,34 +272,18 @@ button {
 
 .hint {
   color: var(--text);
-  font-size: 14px;
-  max-width: 32em;
-  text-align: center;
+  font-size: 0.8125rem;
 }
 
-.file-input {
-  font-size: 16px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: border-color 0.2s;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  input {
-    display: none;
-  }
+.file-input input {
+  display: none;
 }
 
 .transport {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: min(560px, 100%);
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 /* Fixed width and tabular figures so the clock doesn't shove the seek bar
@@ -161,7 +327,7 @@ input[type="range"] {
   list-style: none;
   margin: 0;
   padding: 0;
-  width: min(560px, 100%);
+  width: 100%;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
@@ -234,7 +400,7 @@ input[type="range"] {
 .spectrum {
   border-radius: 8px;
   border: 1px solid var(--border);
-  width: min(560px, 100%);
+  width: 100%;
   height: auto;
 }
 
@@ -244,7 +410,7 @@ input[type="range"] {
   display: flex;
   align-items: stretch;
   gap: 12px;
-  width: min(560px, 100%);
+  width: 100%;
 }
 
 .goniometer {
@@ -260,7 +426,7 @@ input[type="range"] {
   display: flex;
   align-items: center;
   gap: 16px;
-  width: min(560px, 100%);
+  width: 100%;
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -455,7 +621,6 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 12px;
   font-size: 11px;
 
   .gallery,
@@ -545,7 +710,7 @@ input[type="range"] {
 /* The ten-band EQ (M8): the curve above, the sliders that made it below, in
    the same order left to right so a bell can be read against its own control. */
 .eq {
-  width: min(560px, 100%);
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -648,7 +813,7 @@ input[type="range"] {
 /* The library (M7). Shares the playlist's row idiom -- rows are buttons, long
    names ellipsize -- with a cover thumbnail and a second line of metadata. */
 .library {
-  width: min(560px, 100%);
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -660,12 +825,6 @@ input[type="range"] {
   gap: 8px;
   flex-wrap: wrap;
 
-  h2 {
-    margin: 0;
-    color: var(--text-h);
-    font-size: 15px;
-    font-weight: 600;
-  }
 }
 
 .library-search {
@@ -932,12 +1091,8 @@ input[type="range"] {
 /* The music server (Phase 2 M1). Sized and spaced like the library panel it
    sits under, since it is the same kind of thing: a source of music that is
    configured once and then mostly out of the way. */
+/* Sits inside a .card, which draws the panel; this only lays out its contents. */
 .server-panel {
-  margin-top: 16px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  text-align: left;
   font-size: 13px;
 
   .server-header {

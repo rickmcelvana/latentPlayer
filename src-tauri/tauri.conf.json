@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "latentPlayer",
+  "productName": "Latent Player",
+  "mainBinaryName": "latentPlayer",
   "version": "0.1.0",
-  "identifier": "com.latentplayer.app",
+  "identifier": "com.latentbeats.player",
   "build": {
     "frontendDist": "../app/dist",
     "devUrl": "http://localhost:5173",
@@ -12,11 +13,13 @@
   "app": {
     "windows": [
       {
-        "title": "latentPlayer",
-        "width": 800,
-        "height": 600,
+        "title": "Latent Player",
+        "width": 1280,
+        "height": 820,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "minWidth": 720,
+        "minHeight": 560
       }
     ],
     "security": {
@@ -37,8 +40,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "android": {
-      "debugApplicationIdSuffix": ".debug"
+    "licenseFile": "../LICENSE",
+    "shortDescription": "Music player with studio meters and visualizers",
+    "publisher": "Latent",
+    "copyright": "MIT License",
+    "category": "Music",
+    "resources": {
+      "../THIRD-PARTY.md": "THIRD-PARTY.md",
+      "../LICENSE": "LICENSE"
     }
   }
 }

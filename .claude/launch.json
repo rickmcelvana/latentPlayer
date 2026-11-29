@@ -8,6 +8,14 @@
       "cwd": "app",
       "port": 5173,
       "autoPort": true
+    },
+    {
+      "name": "web-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview", "--", "--port", "4173", "--strictPort"],
+      "cwd": "app",
+      "port": 4173,
+      "url": "http://localhost:4173"
     }
   ]
 }

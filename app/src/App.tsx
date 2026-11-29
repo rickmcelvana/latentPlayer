@@ -43,6 +43,9 @@ const EMPTY: TransportState = {
 /// tick natively is a command across the Tauri boundary.
 const SCROBBLE_TICK_MS = 1000;
 
+/// localStorage key for the Studio section's open state.
+const STUDIO_OPEN_KEY = "latentPlayer.studioOpen";
+
 /// mm:ss. Negative/NaN durations collapse to 0:00 rather than rendering
 /// "NaN:NaN" while nothing is loaded.
 function formatTime(seconds: number): string {
@@ -71,6 +74,11 @@ function App() {
   // play position mid-drag.
   const [scrubbing, setScrubbing] = useState<number | null>(null);
   const [serverConnected, setServerConnected] = useState(false);
+  // Whether the Studio section is open, remembered across sessions: an engineer
+  // who opened it once should not have to open it every time.
+  const [studioOpen, setStudioOpen] = useState(
+    () => localStorage.getItem(STUDIO_OPEN_KEY) === "1",
+  );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const visualizerStarted = useRef(false);
   // The playlist index that was last handed to `loadTrack`. The engine's
@@ -318,55 +326,84 @@ function App() {
     }
   }
 
+  function toggleStudio(open: boolean) {
+    setStudioOpen(open);
+    localStorage.setItem(STUDIO_OPEN_KEY, open ? "1" : "0");
+  }
+
   const shown = scrubbing ?? state.position;
 
   return (
-    <main className="player">
-      <h1>latentPlayer</h1>
-      <p className="subtitle">Phase 1 &mdash; library</p>
+    <div className="app">
+      <header className="app-header">
+        <img className="app-mark" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
+        <h1>Latent Player</h1>
+        <span className="version-stamp">
+          v{__APP_VERSION__} &middot; {__COMMIT_SHA__}
+        </span>
+        <a
+          className="header-link"
+          href="https://github.com/rickmcelvana/latentPlayer"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Source &amp; issues
+        </a>
+      </header>
 
-      <div className="controls">
-        {tauri ? (
-          <button type="button" onClick={handleOpenNative}>
-            Add files&hellip;
-          </button>
-        ) : (
-          <label className="file-input">
-            Add files&hellip;
-            <input type="file" accept="audio/*" multiple onChange={handleOpenWeb} />
-          </label>
-        )}
-
-        {current !== null && (
-          <p className="now-playing">
-            {tracks[current]?.name}
-            {/* The state both engines always had and neither could say (M5).
-                Beside the title rather than over the transport: the controls
-                still work while it waits -- pausing, seeking and skipping are
-                all reasonable things to do to a track that is taking its time
-                -- so covering them would be a lie about what is available. */}
-            {state.buffering && <span className="buffering">buffering…</span>}
-          </p>
-        )}
+      {/* What is playing and the hands on it, always in reach: a persistent bar
+          under the header rather than one more panel in a scrolling column
+          (tasks/design.md D2). */}
+      <section className="now-bar">
+        <div className="now-playing">
+          {current !== null ? (
+            <>
+              <span className="now-title">{tracks[current]?.name}</span>
+              {/* The state both engines always had and neither could say (M5).
+                  Beside the title rather than over the transport: the controls
+                  still work while it waits -- pausing, seeking and skipping are
+                  all reasonable things to do to a track that is taking its time
+                  -- so covering them would be a lie about what is available. */}
+              {state.buffering && <span className="buffering">buffering…</span>}
+            </>
+          ) : (
+            <span className="now-empty">Nothing playing</span>
+          )}
+        </div>
 
         <div className="transport">
-          <button type="button" onClick={() => skip(-1)} disabled={!loaded || current === 0}>
-            Prev
-          </button>
-          <button type="button" onClick={togglePlaying} disabled={!loaded}>
-            {playing ? "Pause" : "Play"}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Previous track"
+            onClick={() => skip(-1)}
+            disabled={!loaded || current === 0}
+          >
+            <TransportIcon kind="prev" />
           </button>
           <button
             type="button"
+            className="icon-btn play"
+            aria-label={playing ? "Pause" : "Play"}
+            onClick={togglePlaying}
+            disabled={!loaded}
+          >
+            <TransportIcon kind={playing ? "pause" : "play"} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Next track"
             onClick={() => skip(1)}
             disabled={!loaded || current === tracks.length - 1}
           >
-            Next
+            <TransportIcon kind="next" />
           </button>
           <span className="time">{formatTime(shown)}</span>
           <input
             className="seek"
             type="range"
+            aria-label="Seek"
             min={0}
             max={Math.max(state.duration, 0.001)}
             step={0.01}
@@ -391,81 +428,133 @@ function App() {
             onChange={(e) => void changeVolume(Number(e.target.value))}
           />
         </div>
+      </section>
 
-        <Spectrum active={loaded} />
+      {error && <p className="error app-error">{error}</p>}
 
-        {/* Mounted whether or not a track is loaded: the EQ is a setting, not
-            a reading, and the listener may well set it before pressing play. */}
-        <Equalizer onError={setError} />
+      <div className="app-main">
+        {/* Visual forward (PLAN.md §4): the visualizer is the primary surface. */}
+        <section className="card visual-column">
+          <h2>Visualizer</h2>
+          <VisualizerControls />
+          {tauri ? (
+            <p className="hint">The visualizer draws in its own window, opened alongside this one.</p>
+          ) : (
+            // The wrapper is what goes fullscreen, not the canvas: a fullscreen
+            // canvas is stretched by the browser to fill the screen at whatever
+            // backing size it had, where a wrapper lets webVisualizer.ts resize
+            // the canvas to the screen and centre it (Phase 3 M1).
+            <div className="visualizer-surface">
+              <canvas
+                ref={canvasRef}
+                width={DEFAULT_VISUALIZER_SIZE}
+                height={DEFAULT_VISUALIZER_SIZE}
+                className="scope"
+              />
+            </div>
+          )}
+        </section>
 
-        <div className="meters">
-          <Goniometer active={loaded} />
-          <Loudness active={loaded} />
-        </div>
-
-        {/* Its own panel rather than another row of the loudness readout: a
-            tempo is a different kind of statement about the audio than a level
-            is, and this is the one the listener-facing visuals will draw. */}
-        <Musical active={loaded} />
-
-        {tracks.length > 0 && (
-          <ol className="playlist">
-            {tracks.map((track, index) => (
-              <li key={track.id} className={index === current ? "playing" : undefined}>
-                <button type="button" className="row" onClick={() => void play(index, tracks)}>
-                  <span className="num">{index + 1}</span>
-                  <span className="name">{track.name}</span>
+        <div className="side-column">
+          <section className="card queue">
+            <div className="card-head">
+              <h2>Queue</h2>
+              {tauri ? (
+                <button type="button" className="btn-sm" onClick={handleOpenNative}>
+                  Add files&hellip;
                 </button>
-                <button
-                  type="button"
-                  className="remove"
-                  aria-label={`Remove ${track.name}`}
-                  onClick={() => remove(index)}
-                >
-                  &times;
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
+              ) : (
+                <label className="file-input btn-sm">
+                  Add files&hellip;
+                  <input type="file" accept="audio/*" multiple onChange={handleOpenWeb} />
+                </label>
+              )}
+            </div>
+            {tracks.length > 0 ? (
+              <ol className="playlist">
+                {tracks.map((track, index) => (
+                  <li key={track.id} className={index === current ? "playing" : undefined}>
+                    <button type="button" className="row" onClick={() => void play(index, tracks)}>
+                      <span className="num">{index + 1}</span>
+                      <span className="name">{track.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="remove"
+                      aria-label={`Remove ${track.name}`}
+                      onClick={() => remove(index)}
+                    >
+                      &times;
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="hint">Add files, or play something from the library.</p>
+            )}
+          </section>
 
-        {error && <p className="error">{error}</p>}
-
-        <LibraryPanel
-          onPlay={playTracks}
-          onQueue={queueFromLibrary}
-          queue={tracks}
-          serverConnected={serverConnected}
-        />
-
-        {/* Phase 2 M1 connects to a server and M2 plays from it; browsing what
-            is on it is M3, so this sits below the local library rather than
-            beside it for now. Server tracks land in the same queue as local
-            ones -- the playlist is one list, whatever a row plays. */}
-        <ServerPanel onPlay={playTracks} onState={handleServerState} />
-
-        <VisualizerControls />
-
-        {tauri ? (
-          <p className="hint">
-            The visualizer is in the second window this app opened alongside this one.
-          </p>
-        ) : (
-          // The wrapper is what goes fullscreen, not the canvas: a fullscreen
-          // canvas is stretched by the browser to fill the screen at whatever
-          // backing size it had, where a wrapper lets webVisualizer.ts resize
-          // the canvas to the screen and centre it (Phase 3 M1).
-          <div className="visualizer-surface">
-            <canvas
-              ref={canvasRef}
-              width={DEFAULT_VISUALIZER_SIZE}
-              height={DEFAULT_VISUALIZER_SIZE}
-              className="scope"
+          <section className="card">
+            <LibraryPanel
+              onPlay={playTracks}
+              onQueue={queueFromLibrary}
+              queue={tracks}
+              serverConnected={serverConnected}
             />
-          </div>
-        )}
+          </section>
+
+          {/* Server tracks land in the same queue as local ones -- the playlist
+              is one list, whatever a row plays. */}
+          <section className="card">
+            <ServerPanel onPlay={playTracks} onState={handleServerState} />
+          </section>
+        </div>
       </div>
-    </main>
+
+      {/* The studio instruments (tasks/design.md D3): one disclosure, closed for a
+          listener and open for an engineer. Kept mounted while closed, so the EQ
+          and the meters keep their state rather than restarting on every toggle. */}
+      <details
+        className="card studio"
+        open={studioOpen}
+        onToggle={(e) => toggleStudio(e.currentTarget.open)}
+      >
+        <summary>
+          <h2>Studio</h2>
+          <span className="hint">Spectrum, equaliser, stereo field, loudness, tempo</span>
+        </summary>
+        <div className="studio-grid">
+          <Spectrum active={loaded} />
+          {/* Mounted whether or not a track is loaded: the EQ is a setting, not
+              a reading, and the listener may well set it before pressing play. */}
+          <Equalizer onError={setError} />
+          <div className="meters">
+            <Goniometer active={loaded} />
+            <Loudness active={loaded} />
+          </div>
+          {/* Its own panel rather than another row of the loudness readout: a
+              tempo is a different kind of statement about the audio than a level
+              is, and this is the one the listener-facing visuals draw. */}
+          <Musical active={loaded} />
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/// The transport's glyphs, drawn rather than typed: the Unicode media symbols
+/// render as colour emoji on some systems whatever variation selector follows.
+function TransportIcon({ kind }: { kind: "prev" | "play" | "pause" | "next" }) {
+  const shapes = {
+    prev: <path d="M6 5h2v14H6zM20 5v14L9 12z" />,
+    play: <path d="M8 5v14l11-7z" />,
+    pause: <path d="M7 5h4v14H7zM13 5h4v14h-4z" />,
+    next: <path d="M16 5h2v14h-2zM4 5v14l11-7z" />,
+  };
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+      {shapes[kind]}
+    </svg>
   );
 }
 

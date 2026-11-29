@@ -863,6 +863,20 @@ the collection now loads and draws; a few still do not, names to follow. Clippy 
 clean except a lint new in Rust 1.99 (`chunks_exact_to_as_chunks`) in untouched
 `player-core` code. Details in `tasks/phase-3.md` "M7c polish".
 
+**Shipping and the family look** (2026-11-28). MilkDrop debugging is parked (the user:
+"there's not much" left) and development moves on to making the app shippable. The app is
+**Latent Player** now (repo and Subsonic client name stay `latentPlayer`): a family icon
+(`app/scripts/icons.mjs`, a play triangle over a faint vectorscope orbit), the sibling apps'
+palette and shell (`tasks/design.md` -- D1 revised to the apps' `theme.css`, D2 and D3
+done: header, sticky now-playing bar, visualizer left, queue/library/server right,
+collapsible Studio), a **PWA** web build based at `/player/` for
+`app.latentbeats.com/player/` (the siblings' `sw-plugin.ts`/`sw.template.js`, a
+manifest with `id: "/player/"`), desktop installers from `cargo tauri build`
+(`mainBinaryName` `latentPlayer`, identifier changed to `com.latentbeats.player` before
+any release -- the old one ended in `.app` -- which means the desktop app data starts
+fresh once), a tag-driven `.github/workflows/release.yml`, and a real `README.md`.
+WORKFLOW.md's "Shipping" section has the details.
+
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a
 self-hosted server's CA in the OS store does nothing -- so the obvious advice

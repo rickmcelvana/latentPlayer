@@ -1344,7 +1344,7 @@ pub fn run() {
             // "working by luck" on Linux/Windows. Only the redraw loop
             // below moves to a background thread.
             let visualizer_window = tauri::window::WindowBuilder::new(app, VISUALIZER_LABEL)
-                .title("latentPlayer -- visualizer")
+                .title("Latent Player -- Visualizer")
                 .inner_size(VISUALIZER_DEFAULT_SIZE, VISUALIZER_DEFAULT_SIZE)
                 // Resizable since M6: the UI sets the size through
                 // `set_visualizer_size`, and dragging the window's own edge has to
@@ -1607,4 +1607,19 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    /// Protects: the installed program is `latentPlayer`, not the Cargo package name
+    /// (`app`). latentCreate shipped `app.exe` for a release before it noticed, because
+    /// only `tauri build` shows the name. And the version the installer is stamped
+    /// with is the workspace's, so an About box and a release tag cannot disagree.
+    #[test]
+    fn installed_binary_is_named_after_the_product() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json parses");
+        assert_eq!(conf["mainBinaryName"].as_str(), Some("latentPlayer"));
+        assert_eq!(conf["version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+    }
 }
