@@ -89,8 +89,8 @@ jobs:
           # build by option_env! (desktop) and vite's define (frontend). Repository
           # secrets, never committed; a release made without them simply does
           # not offer Last.fm.
-          LATENT_LASTFM_API_KEY: ${{ secrets.LATENT_LASTFM_API_KEY }}
-          LATENT_LASTFM_SECRET: ${{ secrets.LATENT_LASTFM_SECRET }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SHARED_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
         with:
           tagName: v__VERSION__
           releaseName: 'Latent Player v__VERSION__'

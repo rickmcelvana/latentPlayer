@@ -907,10 +907,9 @@ protocol, IO-free, plus a ureq transport), `src-tauri/src/listens.rs` and
 or IndexedDB), local files only -- server tracks stay the server's. `cargo test -p
 player-core --test listenbrainz_http` 5/5, `/listens.html` 11/11 against a fake
 ListenBrainz in the page.
-**M4b (Last.fm) is built and waiting for an application key** (the user's Last.fm API
-account is held up by Last.fm's email): `listens/lastfm.rs` (signing, the token/approve/
+**M4b (Last.fm) is done and user-confirmed**: `listens/lastfm.rs` (signing, the token/approve/
 session sign-in, scrobbles), one queue per service, `tauri-plugin-opener` for the approval
-page, and the key read at build time from `LATENT_LASTFM_API_KEY`/`LATENT_LASTFM_SECRET`
+page, and the key read at build time from `LASTFM_API_KEY`/`LASTFM_SHARED_SECRET`
 (WORKFLOW.md). It also made M4a safer: an answer that is not the API's JSON -- ListenBrainz
 intermittently serves a bot-check page -- is now transient, and plays are dropped only on a
 refusal in the service's own words. `lastfm_http` 3/3, `/listens.html` 17/17.

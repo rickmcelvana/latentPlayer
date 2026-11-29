@@ -52,8 +52,8 @@ export default defineConfig(({ command, isPreview }) => ({
     // Last.fm. A web page cannot keep a secret from its own visitors, so this
     // is a secret from the repository, not from someone reading the bundle --
     // exactly as it is in the desktop binary.
-    __LASTFM_API_KEY__: JSON.stringify(process.env.LATENT_LASTFM_API_KEY ?? ''),
-    __LASTFM_SECRET__: JSON.stringify(process.env.LATENT_LASTFM_SECRET ?? ''),
+    __LASTFM_API_KEY__: JSON.stringify(process.env.LASTFM_API_KEY ?? ''),
+    __LASTFM_SECRET__: JSON.stringify(process.env.LASTFM_SHARED_SECRET ?? ''),
   },
   server: {
     // 5173 unless something already has it (`cargo tauri dev` expects that

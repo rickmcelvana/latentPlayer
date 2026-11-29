@@ -41,7 +41,7 @@ cargo tauri dev                                    # desktop dev build (see gotc
   end of a build; both files are identical in latent-mixing and latent-mastering, so change
   them in all three. Only production web builds register it (`src/main.tsx`).
 - **Last.fm key (Phase 4 M4b):** Last.fm is offered only by a build that has an application
-  key, read from `LATENT_LASTFM_API_KEY` and `LATENT_LASTFM_SECRET` at build time --
+  key, read from `LASTFM_API_KEY` and `LASTFM_SHARED_SECRET` at build time --
   `option_env!` in `src-tauri/src/listens.rs`, vite's `define` for the frontend. For a
   release they come from the repository secrets of the same names (`release.yml`); for a
   local build, set them in your own environment before `cargo tauri dev`/`npm run dev`

@@ -24,12 +24,12 @@ const KEYRING_SERVICE: &str = "latentPlayer (listening services)";
 const RETRY_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// This build's Last.fm application key, from the build environment (decision
-/// 33): `LATENT_LASTFM_API_KEY` and `LATENT_LASTFM_SECRET`, set from GitHub
+/// 33): `LASTFM_API_KEY` and `LASTFM_SHARED_SECRET`, set from GitHub
 /// Actions secrets for releases. Without both, Last.fm is not offered.
 pub fn lastfm_key() -> Option<AppKey> {
     AppKey::from_parts(
-        option_env!("LATENT_LASTFM_API_KEY"),
-        option_env!("LATENT_LASTFM_SECRET"),
+        option_env!("LASTFM_API_KEY"),
+        option_env!("LASTFM_SHARED_SECRET"),
     )
 }
 

@@ -14,8 +14,7 @@ hits first rather than by what unlocks what.
   a measured fallback from `loudness.rs` for files that carry none.
 - **M3 -- Crossfade**, beside gapless rather than instead of it.
 - **M4 -- Scrobbling to Last.fm and ListenBrainz**, reusing `subsonic/scrobble.rs`'s rule.
-  *This milestone*, in two halves: M4a ListenBrainz and everything the services share,
-  M4b Last.fm.
+  In two halves: M4a ListenBrainz and everything the services share, M4b Last.fm.
 - **Later in the phase, unordered:** system tray and mini-player, tag editing with
   MusicBrainz lookup, synced (LRC) lyrics, smart playlists, reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
@@ -359,10 +358,15 @@ endpoints, both answers have exactly the shapes the parser reads, and the deskto
 What needed a person: a real ListenBrainz account -- connecting with its token, and a
 local track appearing in its history at the right time.
 
-## M4b -- Last.fm, built and waiting for an application key (2026-11-29)
+## M4b -- Last.fm, done and user-confirmed (2026-11-29)
+
+With the application key in place (`LASTFM_API_KEY` and `LASTFM_SHARED_SECRET`, the user's
+names, in their environment and the repository secrets), the user signed in on the desktop
+and: "Tracks played show up in last.fm."
+
 
 The user's Last.fm API account is held up by Last.fm's email, so this was built and checked
-without one; it switches on when `LATENT_LASTFM_API_KEY` and `LATENT_LASTFM_SECRET` are set
+without one; it switches on when `LASTFM_API_KEY` and `LASTFM_SHARED_SECRET` are set
 (WORKFLOW.md, "Last.fm key"; `release.yml` passes the repository secrets of those names).
 
 `listens/lastfm.rs` is the protocol: the signature (every parameter but `format`, sorted,
@@ -397,5 +401,5 @@ the form POST from a browser, and the error shape is exactly what the parser rea
 desktop, the user's ListenBrainz account validated through the refactor, and Last.fm says
 "Not available in this build".
 
-What needs a person: an application key, then signing in on both shells and a local track
+What needed a person: an application key, then signing in on both shells and a local track
 reaching their Last.fm profile.
