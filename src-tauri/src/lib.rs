@@ -215,6 +215,11 @@ type SharedEq = Arc<Mutex<EqSettings>>;
 /// as the EQ: each track gets a fresh `Playback`, and the setting is set once.
 type SharedReplayGain = Arc<Mutex<ReplayGainSettings>>;
 
+/// The crossfade length in seconds, zero for off (Phase 4 M3). Held here like
+/// the EQ and ReplayGain, and handed to each new engine.
+#[derive(Default)]
+struct SharedCrossfade(Mutex<f32>);
+
 /// The rate the EQ's curve is drawn for when nothing is open. The filters are
 /// designed for the *output* device's rate, which is only known once a stream
 /// exists; 48kHz is the usual answer and the curve is redrawn against the real
@@ -302,6 +307,7 @@ fn load_file(
     state: tauri::State<SharedPlayback>,
     eq: tauri::State<SharedEq>,
     replay_gain: tauri::State<SharedReplayGain>,
+    crossfade: tauri::State<SharedCrossfade>,
 ) -> Result<TransportState, String> {
     // Streaming since Phase 1 M2: this returns once the decoder thread has a
     // prebuffer's worth of audio ready, not once the whole file is decoded.
@@ -311,6 +317,7 @@ fn load_file(
     // set their EQ once, not once per track.
     playback.set_eq(*eq.lock().unwrap());
     playback.set_replay_gain(*replay_gain.lock().unwrap());
+    playback.set_crossfade(*crossfade.0.lock().unwrap());
     playback.play();
     let transport = TransportState::read(&playback);
     *state.lock().unwrap() = Some(playback);
@@ -450,11 +457,13 @@ async fn load_server_track(
     state: tauri::State<'_, SharedPlayback>,
     eq: tauri::State<'_, SharedEq>,
     replay_gain: tauri::State<'_, SharedReplayGain>,
+    crossfade: tauri::State<'_, SharedCrossfade>,
     server: tauri::State<'_, SharedServer>,
 ) -> Result<TransportState, String> {
     let source = servers::track_source(&server, &id, &suffix)?;
     let settings = *eq.lock().unwrap();
     let gain = *replay_gain.lock().unwrap();
+    let fade = *crossfade.0.lock().unwrap();
     // On the blocking pool: `Playback::open` reaches the network now (the first
     // range request happens before it returns, so a bad track is an error here
     // rather than silence later), and the main thread may not wait for that.
@@ -462,6 +471,7 @@ async fn load_server_track(
         let playback = Playback::open(Box::new(source)).map_err(|e| e.to_string())?;
         playback.set_eq(settings);
         playback.set_replay_gain(gain);
+        playback.set_crossfade(fade);
         playback.play();
         Ok::<_, String>(playback)
     })
@@ -481,14 +491,25 @@ async fn load_server_track(
 fn set_next_server_track(
     id: String,
     suffix: String,
+    crossfade: bool,
     state: tauri::State<SharedPlayback>,
     server: tauri::State<SharedServer>,
 ) -> Result<(), String> {
     let source = servers::track_source(&server, &id, &suffix)?;
     if let Some(playback) = state.lock().unwrap().as_ref() {
-        playback.set_next(Box::new(source));
+        queue(playback, Box::new(source), crossfade);
     }
     Ok(())
+}
+
+/// Queues `source`, crossfaded into or not (Phase 4 M3 decision 20: the UI says
+/// `false` for the next track of a continuous album).
+fn queue(playback: &Playback, source: Box<dyn player_core::PlaybackSource>, crossfade: bool) {
+    if crossfade {
+        playback.set_next(source);
+    } else {
+        playback.set_next_gapless(source);
+    }
 }
 
 /// Queues the track to play when the current one ends, replacing whatever was
@@ -498,13 +519,12 @@ fn set_next_server_track(
 fn set_next(
     path: String,
     measured: Option<measure::MeasuredGain>,
+    crossfade: bool,
     state: tauri::State<SharedPlayback>,
 ) {
     if let Some(playback) = state.lock().unwrap().as_ref() {
-        playback.set_next(measure::MeasuredGain::wrap(
-            measured,
-            Box::new(LocalFile::new(path)),
-        ));
+        let source = measure::MeasuredGain::wrap(measured, Box::new(LocalFile::new(path)));
+        queue(playback, source, crossfade);
     }
 }
 
@@ -1106,6 +1126,20 @@ fn set_replay_gain(
     }
 }
 
+/// The crossfade length in seconds, zero for off (Phase 4 M3): kept for every
+/// track to come, and applied to the one playing now.
+#[tauri::command]
+fn set_crossfade(
+    seconds: f32,
+    state: tauri::State<SharedPlayback>,
+    crossfade: tauri::State<SharedCrossfade>,
+) {
+    *crossfade.0.lock().unwrap() = seconds;
+    if let Some(playback) = state.lock().unwrap().as_ref() {
+        playback.set_crossfade(seconds);
+    }
+}
+
 #[tauri::command]
 fn set_volume(volume: f32, state: tauri::State<SharedPlayback>) {
     if let Some(playback) = state.lock().unwrap().as_ref() {
@@ -1263,6 +1297,7 @@ pub fn run() {
         .manage(SharedPlayback::default())
         .manage(SharedEq::new(Mutex::new(EqSettings::flat())))
         .manage(SharedReplayGain::default())
+        .manage(SharedCrossfade::default())
         .invoke_handler(tauri::generate_handler![
             load_file,
             set_next,
@@ -1272,6 +1307,7 @@ pub fn run() {
             seek,
             set_volume,
             set_replay_gain,
+            set_crossfade,
             eq_state,
             set_eq,
             spectrum,

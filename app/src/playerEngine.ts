@@ -207,9 +207,12 @@ export async function loadEncoded(
 /// is next, and nothing else. Which track that is, and what follows it, stay
 /// the caller's business -- watch `trackIndex` for the hand-off and queue the
 /// one after it.
-export async function setNext(file: File, measured?: MeasuredGain): Promise<void> {
+///
+/// `crossfade: false` queues a track that must follow seamlessly whatever the
+/// crossfade setting -- the next track of a continuous album (Phase 4 M3).
+export async function setNext(file: File, measured?: MeasuredGain, crossfade = true): Promise<void> {
   const { bytes, extensionHint } = await readFile(file);
-  setNextEncoded(bytes, extensionHint, measured);
+  setNextEncoded(bytes, extensionHint, measured, crossfade);
 }
 
 /// Queues already-fetched bytes -- the web shell's prefetch. The fetching
@@ -220,8 +223,9 @@ export function setNextEncoded(
   bytes: Uint8Array,
   extensionHint: string | null,
   measured?: MeasuredGain,
+  crossfade = true,
 ): void {
-  getWorker().postMessage({ type: "queue", bytes, extensionHint, measured: measured ?? null });
+  getWorker().postMessage({ type: "queue", bytes, extensionHint, measured: measured ?? null, crossfade });
 }
 
 /// Forgets any queued track, so the current one is the last.
@@ -364,6 +368,12 @@ export async function setEq(settings: EqSettings): Promise<EqState> {
 /// tracks and writes it into each buffer the worklet reads.
 export function setReplayGain(mode: number, preampDb: number, preventClipping: boolean): void {
   getWorker().postMessage({ type: "replayGain", mode, preampDb, preventClipping });
+}
+
+/// The crossfade length in seconds, zero for off (Phase 4 M3): to the worker,
+/// which keeps it across tracks and hands it to each decoder.
+export function setCrossfade(seconds: number): void {
+  getWorker().postMessage({ type: "crossfade", seconds });
 }
 
 /// The current setting and its curve.

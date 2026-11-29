@@ -10,6 +10,7 @@
 //! because there's no real-time mixing/DSP happening here.
 
 use js_sys::Float32Array;
+use player_core::crossfade::{self, Overlap, Tail};
 use player_core::eq::{self, EqCoefficients, EqSettings, EQ_BANDS};
 use player_core::resample::StreamingResampler;
 use player_core::{
@@ -155,6 +156,14 @@ pub struct WasmDecoder {
     carry: Vec<f32>,
     carry_pos: usize,
     source_done: bool,
+    // Crossfade (Phase 4 M3), exactly as `playback::decoder_loop` does it:
+    // `tail` holds back this track's end, `overlap` mixes the previous track's
+    // taken tail into this one's start, `adapted` is a block on its way through
+    // both into `carry`.
+    tail: Tail,
+    overlap: Option<Overlap>,
+    adapted: Vec<f32>,
+    crossfade_frames: usize,
 }
 
 #[wasm_bindgen]
@@ -209,7 +218,58 @@ impl WasmDecoder {
             carry: Vec::new(),
             carry_pos: 0,
             source_done: false,
+            tail: Tail::new(out_channels.max(1)),
+            overlap: None,
+            adapted: Vec::new(),
+            crossfade_frames: 0,
         })
+    }
+
+    /// The crossfade length in output frames, zero for off (Phase 4 M3). The
+    /// worker converts its setting with `crossfade_frames`, below.
+    pub fn set_crossfade_frames(&mut self, frames: u32) {
+        self.crossfade_frames = frames as usize;
+    }
+
+    /// Frames of this track's end being held back for a crossfade. Once
+    /// `is_finished`, these are its last audio: the worker either fades them
+    /// into the next track (`crossfade_from`) or hands them over unfaded
+    /// (`release_tail`), which keeps the seam gapless.
+    #[wasm_bindgen(getter)]
+    pub fn held_frames(&self) -> u32 {
+        self.tail.held_frames() as u32
+    }
+
+    /// Makes the held tail readable as it is, after whatever `read` has not yet
+    /// handed over -- the hand-off that is not a crossfade.
+    pub fn release_tail(&mut self) {
+        self.carry.drain(..self.carry_pos);
+        self.carry_pos = 0;
+        self.carry.extend(self.tail.take());
+    }
+
+    /// Takes `previous`'s held tail and fades it into this track's start, the
+    /// tail scaled by the two tracks' ReplayGain under the setting given (`mode`
+    /// 0 off, 1 track, 2 album) -- `playback::decoder_loop`'s hand-off, through
+    /// the same `player_core::crossfade`.
+    pub fn crossfade_from(
+        &mut self,
+        previous: &mut WasmDecoder,
+        mode: u8,
+        preamp_db: f32,
+        prevent_clipping: bool,
+    ) {
+        let settings = replay_gain_settings(mode, preamp_db, prevent_clipping);
+        let ratio = crossfade::tail_ratio(
+            &settings,
+            &previous.inner.replay_gain(),
+            &self.inner.replay_gain(),
+        );
+        self.overlap = Some(Overlap::new(
+            previous.tail.take(),
+            self.shape.out_channels,
+            ratio,
+        ));
     }
 
     /// Channels `read` produces -- the output's, not the file's.
@@ -305,6 +365,10 @@ impl WasmDecoder {
         // history has to go with them.
         self.resampler.reset();
         self.source_done = false;
+        // A tail from before the seek is not this track's end, and a fade in
+        // progress belonged to a moment the listener has left.
+        self.tail.clear();
+        self.overlap = None;
         self.inner
             .seek(seconds)
             .map_err(|e| JsValue::from_str(&e.to_string()))
@@ -337,7 +401,21 @@ impl WasmDecoder {
             }
             Err(e) => return Err(JsValue::from_str(&e.to_string())),
         }
-        adapt_channels(&self.resampled, &self.shape, &mut self.carry);
+        self.adapted.clear();
+        adapt_channels(&self.resampled, &self.shape, &mut self.adapted);
+        if let Some(fading) = self.overlap.as_mut() {
+            fading.mix(&mut self.adapted);
+            // A track shorter than its own fade-in: the outgoing tail still
+            // has to finish falling.
+            if self.source_done {
+                fading.finish(&mut self.adapted);
+            }
+            if fading.is_done() {
+                self.overlap = None;
+            }
+        }
+        self.tail.set_capacity_frames(self.crossfade_frames);
+        self.tail.pass(&self.adapted, &mut self.carry);
         Ok(())
     }
 }
@@ -1393,19 +1471,9 @@ fn subsonic_failure_json(error: &player_core::subsonic::SubsonicError) -> serde_
 /// `mode`: 0 off, 1 track, 2 album. `tags`: the four values `replay_gain` returns.
 #[wasm_bindgen]
 pub fn replay_gain_linear(mode: u8, preamp_db: f32, prevent_clipping: bool, tags: &[f32]) -> f32 {
-    use player_core::replaygain::{
-        linear_gain, ReplayGainMode, ReplayGainSettings, ReplayGainTags,
-    };
+    use player_core::replaygain::{linear_gain, ReplayGainTags};
     let value = |i: usize| tags.get(i).copied().filter(|v| !v.is_nan());
-    let settings = ReplayGainSettings {
-        mode: match mode {
-            1 => ReplayGainMode::Track,
-            2 => ReplayGainMode::Album,
-            _ => ReplayGainMode::Off,
-        },
-        preamp_db,
-        prevent_clipping,
-    };
+    let settings = replay_gain_settings(mode, preamp_db, prevent_clipping);
     let tags = ReplayGainTags {
         track_gain_db: value(0),
         track_peak: value(1),
@@ -1413,6 +1481,31 @@ pub fn replay_gain_linear(mode: u8, preamp_db: f32, prevent_clipping: bool, tags
         album_peak: value(3),
     };
     linear_gain(&settings, &tags)
+}
+
+/// The ReplayGain setting as the worker holds it: `mode` 0 off, 1 track, 2 album.
+fn replay_gain_settings(
+    mode: u8,
+    preamp_db: f32,
+    prevent_clipping: bool,
+) -> player_core::replaygain::ReplayGainSettings {
+    use player_core::replaygain::{ReplayGainMode, ReplayGainSettings};
+    ReplayGainSettings {
+        mode: match mode {
+            1 => ReplayGainMode::Track,
+            2 => ReplayGainMode::Album,
+            _ => ReplayGainMode::Off,
+        },
+        preamp_db,
+        prevent_clipping,
+    }
+}
+
+/// The crossfade length in frames for `seconds` at `out_rate` (Phase 4 M3),
+/// clamped as the native engine clamps it.
+#[wasm_bindgen]
+pub fn crossfade_frames(seconds: f32, out_rate: u32) -> u32 {
+    crossfade::frames_for(seconds, out_rate) as u32
 }
 
 /// Measures a whole file's ReplayGain for the web library (Phase 4 M2b):

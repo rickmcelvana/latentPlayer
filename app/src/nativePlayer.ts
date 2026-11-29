@@ -66,8 +66,8 @@ export async function loadFile(path: string, measured?: MeasuredGain): Promise<T
 
 /// Queues the track to play when the current one ends, replacing whatever was
 /// queued before. Mirrors `setNext` in playerEngine.ts.
-export async function setNext(path: string, measured?: MeasuredGain): Promise<void> {
-  return invoke("set_next", { path, measured: measured ?? null });
+export async function setNext(path: string, measured?: MeasuredGain, crossfade = true): Promise<void> {
+  return invoke("set_next", { path, measured: measured ?? null, crossfade });
 }
 
 /// Forgets any queued track, so the current one is the last.
@@ -385,6 +385,6 @@ export async function loadServerTrack(id: string, suffix: string): Promise<Trans
 
 /// Queues a server track for the gapless hand-off. The decoder opens it when it
 /// runs out of the current track, which is where the prefetch happens.
-export async function setNextServerTrack(id: string, suffix: string): Promise<void> {
-  return invoke("set_next_server_track", { id, suffix });
+export async function setNextServerTrack(id: string, suffix: string, crossfade = true): Promise<void> {
+  return invoke("set_next_server_track", { id, suffix, crossfade });
 }

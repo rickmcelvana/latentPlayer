@@ -9,8 +9,7 @@ hits first rather than by what unlocks what.
 
 - **M1 -- OS media integration and media keys.** The OS knows what is playing and can
   drive it: Windows' media flyout (SMTC), macOS Now Playing, Linux MPRIS, and the browser's
-  Media Session. Hardware media keys ride on the same session on every platform. *This
-  milestone.*
+  Media Session. Hardware media keys ride on the same session on every platform.
 - **M2 -- ReplayGain / loudness-normalised playback.** Track and album gain from tags, and
   a measured fallback from `loudness.rs` for files that carry none.
 - **M3 -- Crossfade**, beside gapless rather than instead of it.
@@ -219,3 +218,75 @@ tagged file sent a -10dB measurement, and a real row's -3.69dB.
 What needed a person: listening across a mixed library -- tagged and untagged tracks in one
 queue should sit at one level -- and the web shell's measuring pass over a real folder,
 which the automation cannot reach (`showDirectoryPicker` needs a gesture).
+
+## M3 decisions -- crossfade
+
+19. **Only the automatic hand-off fades.** A deliberate jump -- clicking a row, next,
+    previous -- starts the chosen track at once, as it does now. A crossfade is how one
+    track gives way to the next when nobody asked it to.
+20. **Never across a continuous album.** Two consecutive tracks with the same non-empty
+    album name hand off gapless whatever the setting, because a live album or a DJ mix
+    that is crossfaded is a broken album. The artist is not compared: a DJ mix is a
+    compilation with a different artist on every track, and is the album gapless
+    matters to most. That is what "beside gapless rather than
+    instead of it" means. The caller decides, since it has the metadata, and says so
+    with the queued track (`set_next` against `set_next_gapless`).
+21. **Mixed in the producer, in Rust, on both shells.** `player-core::crossfade` is the
+    whole of it, and both producers call it: `decoder_loop` natively, `WasmDecoder` on the
+    web. Nothing downstream changes -- the ring, the boundary records, the EQ, the tap and
+    the output stage cannot tell a crossfade from music that happens to contain two songs.
+    The meters measure the mix, which is what is being played.
+22. **The tail grows; it is never collected.** The native ring is about 170ms, so a
+    producer that stopped pushing to gather the outgoing track's last seconds would
+    underrun. Instead each decoded block is split: at most half of it is held back, the
+    rest goes to the ring, until the held tail reaches the fade length. The decoder then
+    needs to run at twice real time for twice the fade length, which it does easily, and
+    nothing depends on the container's stated duration -- a headerless VBR file fades like
+    any other. A fade after a late seek, or out of a track shorter than twice the fade,
+    is shorter: it is whatever was held. A tail that is not faded (nothing queued, a
+    continuous album, the setting turned off) is pushed as it is, so it is still gapless,
+    sample for sample.
+23. **Equal power.** The outgoing track falls on a cosine and the incoming one rises on a
+    sine. Two unrelated pieces of music add in power rather than amplitude, so this curve
+    is the one whose level does not dip in the middle.
+24. **The track changes when the fade begins.** The boundary sits at the tail's first
+    sample, so the title, the position, the scrobble clock and the ReplayGain switch
+    together. From there the output applies the incoming track's gain, and the producer
+    scales the tail by the outgoing gain over the incoming one, so each track still fades
+    at its own level. The ratio uses the setting in force at the hand-off.
+25. **Off by default; 2 to 10 seconds.** Held by each engine like the EQ and ReplayGain,
+    remembered in localStorage, one select beside "Level". An install that has always
+    been gapless stays gapless until someone asks otherwise.
+
+## M3 -- done and user-confirmed (2026-11-29)
+
+The user's listen, on real music: "Works as it should."
+
+
+`player-core::crossfade` is `Tail` (holds back at most half of each block until it
+holds the fade's length), `Overlap` (mixes a taken tail into the next track's first
+blocks on the equal-power curve, scaled by `tail_ratio`), and `frames_for`. Both
+producers run it the same way -- adapted block, then the overlap, then the tail, then
+the ring: `decoder_loop` natively, `WasmDecoder::refill` on the web. At the seam the
+decoder fades when a track is queued, it may be faded into, and a length is set;
+otherwise the tail is pushed as it is, then the seam proceeds as it always has. Natively
+the decision and the take share one lock on the next-track slot; on the web the worker
+makes the same decision and calls `crossfade_from` or `release_tail`. A seek clears
+both. `Playback::set_next_gapless` and a `crossfade` flag on `set_next`,
+`set_next_server_track` and the worker's `queue` carry decision 20; `playlist.ts`'s
+`continuous` decides it from the album name. "Fade" (Off/2-10s) sits beside "Level".
+
+Verified: 9 unit tests in `crossfade.rs` (a tail flushed unfaded is the input sample for
+sample, half a block at most is held, the curve's power is constant, an overlap spans
+blocks without restarting, an incoming track shorter than the fade still finishes it,
+the ReplayGain ratio), **8/8 `cargo run -p player-core --example crossfade_smoke`** and
+**8/8 at `/crossfade.html`**, agreeing figure for figure: the track changes at 3.99s of
+a 6s track with a 2s fade, both tones at 0.362/0.337 halfway (equal power predicts
+0.354), the level within 0.10-0.11dB from a second before the fade to past its end, a
+seek inside the fade landing in the new track alone, a track queued gapless following at
+5.99s with no trace of a fade, and off meaning off. `gapless_smoke` 11/11 and
+`/gapless.html` all pass unchanged. The desktop commands, driven through WebView2's
+debug port: 3.990s with a 2s fade, 5.990s queued gapless, 5.980s off.
+
+What needed a person: listening to real music across a fade, and to an album's own tracks
+staying gapless with a fade set.

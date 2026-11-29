@@ -895,6 +895,12 @@ no ReplayGain tags is measured once in the background (`replaygain::measure`, th
 `src-tauri/src/measure.rs`, the web's library worker), kept on the row across rescans, and
 carried into the decoder by `MeasuredSource` -- a file's own tags always win. 12/12 at
 `/replaygain.html`, 13/13 at `/library.html`, and the desktop measurer over a real library.
+**M3 (crossfade) is done and user-confirmed**: `player-core::crossfade` mixed in the
+producer on both shells (`decoder_loop`, `WasmDecoder`), the tail grown half a block at a
+time because the native ring is ~170ms, equal power, the track changing when the fade
+begins, and never across a continuous album (`set_next_gapless`, `playlist.ts`'s
+`continuous`). `cargo run -p player-core --example crossfade_smoke` and `/crossfade.html`
+report 8/8 each, figure for figure.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

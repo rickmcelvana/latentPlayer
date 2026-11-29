@@ -5,6 +5,7 @@ import { pickAudioFiles } from "./nativePlayer";
 import {
   loadTrack,
   queueTrack,
+  continuous,
   readTransport,
   seek,
   setPlaying,
@@ -18,6 +19,7 @@ import { Equalizer } from "./Equalizer";
 import { Goniometer } from "./Goniometer";
 import { LibraryPanel } from "./LibraryPanel";
 import { setReplayGain, stored as storedReplayGain, type ReplayGainMode } from "./replayGain";
+import { CROSSFADE_CHOICES, setCrossfade, stored as storedCrossfade } from "./crossfade";
 import { onMediaControl, setMediaPlayback, setNowPlaying, type MediaControl } from "./mediaSession";
 import { Loudness } from "./Loudness";
 import { Musical } from "./Musical";
@@ -95,6 +97,11 @@ function App() {
   );
   useEffect(() => {
     void setReplayGain(storedReplayGain()).catch((e) => setError(String(e)));
+  }, []);
+  // Crossfade's length (Phase 4 M3), told to the engine the same way.
+  const [crossfadeSeconds, setCrossfadeSeconds] = useState<number>(() => storedCrossfade());
+  useEffect(() => {
+    void setCrossfade(storedCrossfade()).catch((e) => setError(String(e)));
   }, []);
   // Whether the Studio section is open, remembered across sessions: an engineer
   // who opened it once should not have to open it every time.
@@ -263,7 +270,9 @@ function App() {
     const id = next?.id ?? null;
     if (queuedId.current === id) return;
     queuedId.current = id;
-    queueTrack(next).catch((e) => setError(String(e)));
+    // The next track of a continuous album is queued gapless, never faded into
+    // (Phase 4 M3 decision 20).
+    queueTrack(next, !continuous(tracks[current] ?? null, next)).catch((e) => setError(String(e)));
   }, [current, ready, tracks]);
 
   const add = useCallback(
@@ -527,6 +536,25 @@ function App() {
               {formatDb(state.replayGainDb)}
             </span>
           )}
+          <label htmlFor="crossfade" title="Crossfade between tracks; an album's own tracks stay gapless">
+            Fade
+          </label>
+          <select
+            id="crossfade"
+            value={crossfadeSeconds}
+            title="Crossfade into the next track. Tracks from the same album always play gapless."
+            onChange={(e) => {
+              const seconds = Number(e.target.value);
+              setCrossfadeSeconds(seconds);
+              void setCrossfade(seconds).catch((err) => setError(String(err)));
+            }}
+          >
+            {CROSSFADE_CHOICES.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds === 0 ? "Off" : `${seconds}s`}
+              </option>
+            ))}
+          </select>
           <label htmlFor="volume">Volume</label>
           <input
             id="volume"

@@ -158,18 +158,37 @@ export async function loadTrack(track: PlaylistTrack): Promise<TransportState> {
 /// shell fetches the whole thing now. Either way the work happens when the
 /// track is queued -- a track ahead of the seam -- rather than at the seam,
 /// which is what keeps a hand-off between two server tracks gapless.
-export async function queueTrack(track: PlaylistTrack | null): Promise<void> {
+///
+/// `crossfade` says whether the hand-off may be crossfaded when a crossfade is
+/// set (Phase 4 M3) -- `!continuous(playing, next)`, so an album that runs
+/// track into track stays gapless.
+export async function queueTrack(track: PlaylistTrack | null, crossfade = true): Promise<void> {
   if (track?.server) {
     const { id, suffix } = track.server;
-    if (isTauri()) return setNextServerNative(id, suffix);
-    setNextEncodedWeb(await trackBytes(id), suffix || null);
+    if (isTauri()) return setNextServerNative(id, suffix, crossfade);
+    setNextEncodedWeb(await trackBytes(id), suffix || null, undefined, crossfade);
     return;
   }
   if (isTauri()) {
-    return track ? setNextNative(requirePath(track), track.measured) : clearNextNative();
+    return track ? setNextNative(requirePath(track), track.measured, crossfade) : clearNextNative();
   }
-  if (track) return setNextWeb(requireFile(track), track.measured);
+  if (track) return setNextWeb(requireFile(track), track.measured, crossfade);
   clearNextWeb();
+}
+
+/// Whether `next` continues `playing`'s album: the same album name, both known
+/// (Phase 4 M3 decision 20). Such a hand-off is never crossfaded -- a live album
+/// or a mix that fades between its tracks is a broken album. The artist is
+/// deliberately not compared: a DJ mix is a compilation with a different artist
+/// on every track, and it is the album gapless matters to most. Two tracks with
+/// no album tag are not one album, so they may fade.
+export function continuous(playing: PlaylistTrack | null, next: PlaylistTrack | null): boolean {
+  const a = playing?.meta;
+  const b = next?.meta;
+  if (!a?.album || !b?.album) return false;
+  const same = (x: string | null, y: string | null) =>
+    (x ?? "").trim().toLowerCase() === (y ?? "").trim().toLowerCase();
+  return same(a.album, b.album);
 }
 
 export async function readTransport(): Promise<TransportState> {

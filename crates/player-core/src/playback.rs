@@ -40,6 +40,7 @@ use cpal::{SampleFormat, StreamConfig};
 
 use crate::analysis::{MeterSnapshot, Meters, MusicalSnapshot, GONIOMETER_POINTS};
 use crate::channels::{adapt_channels, ChannelShape};
+use crate::crossfade::{self, Overlap, Tail};
 use crate::eq::{EqCoefficients, EqProcessor, EqSettings};
 use crate::error::PlayerError;
 use crate::replaygain::{linear_gain, ReplayGainMode, ReplayGainSettings, ReplayGainTags};
@@ -158,6 +159,10 @@ struct Shared {
     replay_gain_mode: AtomicU8,
     replay_gain_preamp_db: AtomicU32,
     replay_gain_prevent_clipping: AtomicBool,
+
+    /// The crossfade length in output frames, zero for off (Phase 4 M3). Read by
+    /// the decoder thread every block; the callback never sees it.
+    crossfade_frames: AtomicU32,
 }
 
 impl Shared {
@@ -292,7 +297,14 @@ impl Published {
 /// the caller and the decoder thread only. The cpal callback never sees it,
 /// so there is no real-time path to keep lock-free here, and a lock is the
 /// honest tool for moving an owned `Box` between two threads.
-type NextSlot = Arc<Mutex<Option<Box<dyn PlaybackSource>>>>;
+type NextSlot = Arc<Mutex<Option<Queued>>>;
+
+/// A queued track, and whether the hand-off into it may be crossfaded
+/// (tasks/phase-4.md decision 20: never across a continuous album).
+struct Queued {
+    source: Box<dyn PlaybackSource>,
+    crossfade: bool,
+}
 
 pub struct Playback {
     shared: Arc<Shared>,
@@ -377,6 +389,7 @@ impl Playback {
             replay_gain_mode: AtomicU8::new(0),
             replay_gain_preamp_db: AtomicU32::new(0.0f32.to_bits()),
             replay_gain_prevent_clipping: AtomicBool::new(true),
+            crossfade_frames: AtomicU32::new(0),
         });
         shared.store_replay_gain(&track.replay_gain);
 
@@ -474,8 +487,23 @@ impl Playback {
     /// up when it runs out of the current one, so the seam is filled before
     /// the device reaches it. Queuing after the music has already stopped
     /// works too, and simply starts it.
+    ///
+    /// The hand-off is crossfaded when a crossfade is set (`set_crossfade`);
+    /// `set_next_gapless` queues a track that must follow seamlessly instead.
     pub fn set_next(&self, source: Box<dyn PlaybackSource>) {
-        self.store_next(Some(source));
+        self.store_next(Some(Queued {
+            source,
+            crossfade: true,
+        }));
+    }
+
+    /// Queues a track whose hand-off is never crossfaded, whatever the
+    /// setting: the next track of a continuous album (Phase 4 M3 decision 20).
+    pub fn set_next_gapless(&self, source: Box<dyn PlaybackSource>) {
+        self.store_next(Some(Queued {
+            source,
+            crossfade: false,
+        }));
     }
 
     /// Forgets any queued track, so the current one is the last.
@@ -483,7 +511,7 @@ impl Playback {
         self.store_next(None);
     }
 
-    fn store_next(&self, source: Option<Box<dyn PlaybackSource>>) {
+    fn store_next(&self, source: Option<Queued>) {
         match self.next.lock() {
             Ok(mut slot) => *slot = source,
             // Only reachable if the decoder thread panicked holding the lock,
@@ -571,6 +599,16 @@ impl Playback {
         self.shared
             .replay_gain_prevent_clipping
             .store(settings.prevent_clipping, Ordering::Relaxed);
+    }
+
+    /// The crossfade length in seconds, zero for off (Phase 4 M3), clamped to
+    /// `crossfade::MAX_SECONDS`. Applies from the next block the decoder makes,
+    /// so a fade already being gathered grows or shrinks to meet it.
+    pub fn set_crossfade(&self, seconds: f32) {
+        let frames = crossfade::frames_for(seconds, self.sample_rate);
+        self.shared
+            .crossfade_frames
+            .store(frames as u32, Ordering::Relaxed);
     }
 
     /// The gain ReplayGain is applying to the audible track right now, as a linear
@@ -924,6 +962,17 @@ fn decoder_loop(
     let mut awaiting_handoff = false;
     let mut pushed_total = 0usize;
 
+    // Crossfade (Phase 4 M3, decisions 21-24). `tail` holds back the end of
+    // whatever is being decoded; `overlap` is a taken tail being mixed into
+    // the start of the track after it. `adapted` is a block in the output's
+    // shape on its way through both into `carry`.
+    let mut tail = Tail::new(out_channels);
+    let mut overlap: Option<Overlap> = None;
+    let mut adapted: Vec<f32> = Vec::new();
+    // Whether the current track was queued as one that may be faded into --
+    // kept so a rewind can hand it back to the queue as it arrived.
+    let mut source_crossfade = true;
+
     // Which track the decoder is on, against `shared.track_index`, which is
     // the one the listener is on. They differ for as long as a hand-off sits
     // undelivered in the ring.
@@ -931,7 +980,7 @@ fn decoder_loop(
     // The track still being heard after the decoder has moved past it. Held
     // only until its successor's boundary lands, and only so a seek arriving
     // in that window can rewind to it.
-    let mut previous: Option<(u64, Box<dyn PlaybackSource>)> = None;
+    let mut previous: Option<(u64, Box<dyn PlaybackSource>, bool)> = None;
 
     loop {
         if shared.stop.load(Ordering::Relaxed) {
@@ -952,12 +1001,18 @@ fn decoder_loop(
             // they dragged belongs to the one they can. Rewind, and hand the
             // upcoming track back to the queue so gapless still works after
             // the seek lands.
-            if let Some((prev_index, prev_source)) = previous.take() {
+            if let Some((prev_index, prev_source, prev_crossfade)) = previous.take() {
                 let upcoming = std::mem::replace(&mut source, prev_source);
                 match next_slot.lock() {
-                    Ok(mut slot) => *slot = Some(upcoming),
+                    Ok(mut slot) => {
+                        *slot = Some(Queued {
+                            source: upcoming,
+                            crossfade: source_crossfade,
+                        })
+                    }
                     Err(e) => eprintln!("next-track slot is poisoned: {e}"),
                 }
+                source_crossfade = prev_crossfade;
                 decoding_index = prev_index;
                 match open_track(&*source, out_channels, out_rate) {
                     Ok(reopened) => track = reopened,
@@ -979,6 +1034,10 @@ fn decoder_loop(
             track.resampler.reset();
             carry.clear();
             carry_pos = 0;
+            // A tail from before a seek is not this track's end, and a fade in
+            // progress belonged to a moment the listener has left.
+            tail.clear();
+            overlap = None;
             awaiting_handoff = false;
             shared.eos.store(false, Ordering::Release);
 
@@ -1008,15 +1067,37 @@ fn decoder_loop(
         // incoming track starts at. Opening it now rather than earlier is what
         // keeps the two adjacent in the ring.
         if awaiting_handoff && carry_pos >= carry.len() {
-            let queued = match next_slot.lock() {
-                Ok(mut slot) => slot.take(),
+            // The held tail is this track's last audio. It either fades into
+            // the queued track -- when one is queued, may be faded into, and a
+            // crossfade is set -- or goes to the ring as it is, ahead of the
+            // seam, which is a gapless hand-off exactly as if it had never been
+            // held. The decision and the take are under one lock, so a track
+            // queued in between cannot be faded into on a decision made
+            // without it.
+            let held = tail.held_frames() > 0;
+            let fade_on = shared.crossfade_frames.load(Ordering::Relaxed) > 0;
+            let (fade, queued) = match next_slot.lock() {
+                Ok(mut slot) => {
+                    let fade = held && fade_on && slot.as_ref().is_some_and(|q| q.crossfade);
+                    if held && !fade {
+                        (false, None)
+                    } else {
+                        (fade, slot.take())
+                    }
+                }
                 Err(e) => {
                     eprintln!("next-track slot is poisoned: {e}");
-                    None
+                    (false, None)
                 }
             };
+            if held && !fade {
+                carry.clear();
+                carry_pos = 0;
+                carry.extend(tail.take());
+                continue;
+            }
             if let Some(queued) = queued {
-                match open_track(&*queued, out_channels, out_rate) {
+                match open_track(&*queued.source, out_channels, out_rate) {
                     Ok(opened) => {
                         let boundary = Boundary {
                             at_sample: pushed_total as u64,
@@ -1035,7 +1116,24 @@ fn decoder_loop(
                             );
                             publish_track(&shared, &boundary);
                         }
-                        previous = Some((decoding_index, std::mem::replace(&mut source, queued)));
+                        // Fading: the boundary above is the tail's first
+                        // sample, since none of it has been pushed (decision
+                        // 24), and the tail is scaled so the output's switch to
+                        // the incoming gain leaves it at its own level.
+                        if fade {
+                            let ratio = crossfade::tail_ratio(
+                                &shared.replay_gain_settings(),
+                                &track.replay_gain,
+                                &opened.replay_gain,
+                            );
+                            overlap = Some(Overlap::new(tail.take(), out_channels, ratio));
+                        }
+                        previous = Some((
+                            decoding_index,
+                            std::mem::replace(&mut source, queued.source),
+                            source_crossfade,
+                        ));
+                        source_crossfade = queued.crossfade;
                         decoding_index += 1;
                         track = opened;
                         // Order matters: clearing `eos` first stops the
@@ -1099,7 +1197,21 @@ fn decoder_loop(
                     awaiting_handoff = true;
                 }
             }
-            adapt_channels(&resampled, &track.shape, &mut carry);
+            adapted.clear();
+            adapt_channels(&resampled, &track.shape, &mut adapted);
+            if let Some(fading) = overlap.as_mut() {
+                fading.mix(&mut adapted);
+                // An incoming track shorter than its own fade-in: the rest of
+                // the outgoing tail still has to finish falling.
+                if awaiting_handoff {
+                    fading.finish(&mut adapted);
+                }
+                if fading.is_done() {
+                    overlap = None;
+                }
+            }
+            tail.set_capacity_frames(shared.crossfade_frames.load(Ordering::Relaxed) as usize);
+            tail.pass(&adapted, &mut carry);
         }
 
         if carry_pos < carry.len() {

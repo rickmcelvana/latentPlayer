@@ -1,0 +1,26 @@
+<!doctype html>
+<!--
+  Dev-only harness for Phase 4 M3 (crossfade) on the web shell. Served at
+  /crossfade.html by `npm run dev`; not in vite's build inputs, so it never ships.
+  The native counterpart is `cargo run -p player-core --example crossfade_smoke`,
+  which makes the same eight claims against the same fixtures.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>crossfade smoke</title>
+    <style>
+      body { background: #14161a; color: #dfe3ea; font: 13px/1.6 ui-monospace, monospace; padding: 24px; }
+      button { font: inherit; padding: 6px 10px; background: #1d2027; color: inherit; border: 1px solid #333842; border-radius: 4px; }
+      pre { white-space: pre-wrap; }
+      .note { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <p>Holds the web shell's crossfade to the native engine's, through the real engine.</p>
+    <p class="note">Plays generated tones at zero volume, so it makes no sound. Takes about forty seconds.</p>
+    <button id="run">Run</button>
+    <pre id="out"></pre>
+    <script type="module" src="/src/crossfadeSmoke.ts"></script>
+  </body>
+</html>

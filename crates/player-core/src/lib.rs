@@ -4,6 +4,7 @@
 
 pub mod analysis;
 pub mod channels;
+pub mod crossfade;
 pub mod decode;
 pub mod eq;
 pub mod error;

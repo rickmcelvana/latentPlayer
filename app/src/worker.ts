@@ -18,6 +18,7 @@
 import init, {
   WasmAnalyzer,
   WasmDecoder,
+  crossfade_frames,
   eqBandFrequencies,
   eqClamped,
   eqCoefficients,
@@ -58,6 +59,9 @@ interface Source {
   extensionHint: string | null;
   /// The library's measured ReplayGain (Phase 4 M2b), for a file without tags.
   measured: { gainDb: number; peak: number } | null;
+  /// Whether the hand-off into this track may be crossfaded (Phase 4 M3) --
+  /// false for the next track of a continuous album.
+  crossfade: boolean;
 }
 
 interface LoadRequest {
@@ -77,6 +81,14 @@ interface QueueRequest {
   bytes: Uint8Array | null;
   extensionHint: string | null;
   measured: { gainDb: number; peak: number } | null;
+  crossfade: boolean;
+}
+
+/// The crossfade length in seconds, zero for off (Phase 4 M3). Kept across
+/// tracks like the EQ and ReplayGain, and handed to each decoder.
+interface CrossfadeRequest {
+  type: "crossfade";
+  seconds: number;
 }
 
 /// Nudges the pump to run now rather than at the next tick -- sent after a
@@ -104,7 +116,13 @@ interface ReplayGainRequest {
   preventClipping: boolean;
 }
 
-type Request = LoadRequest | QueueRequest | WakeRequest | EqRequest | ReplayGainRequest;
+type Request =
+  | LoadRequest
+  | QueueRequest
+  | WakeRequest
+  | EqRequest
+  | ReplayGainRequest
+  | CrossfadeRequest;
 
 interface LoadedResponse {
   type: "loaded";
@@ -167,6 +185,7 @@ let eqEnabled = true;
 let eqPreampDb = 0;
 let eqGainsDb: number[] = new Array(EQ_BANDS).fill(0);
 let replayGain = { mode: 0, preampDb: 0, preventClipping: true };
+let crossfadeSeconds = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /// The track being decoded, and the one queued behind it.
@@ -204,9 +223,19 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     publishReplayGain();
     return;
   }
+  if (e.data.type === "crossfade") {
+    crossfadeSeconds = e.data.seconds;
+    decoder?.set_crossfade_frames(crossfade_frames(crossfadeSeconds, outRate));
+    return;
+  }
   if (e.data.type === "queue") {
     queued = e.data.bytes
-      ? { bytes: e.data.bytes, extensionHint: e.data.extensionHint, measured: e.data.measured ?? null }
+      ? {
+          bytes: e.data.bytes,
+          extensionHint: e.data.extensionHint,
+          measured: e.data.measured ?? null,
+          crossfade: e.data.crossfade !== false,
+        }
       : null;
     // A track queued while the decoder is parked at the end of the last one
     // has to wake it, not wait for a seek.
@@ -225,6 +254,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       bytes: e.data.bytes,
       extensionHint: e.data.extensionHint,
       measured: e.data.measured ?? null,
+      crossfade: true,
     };
     queued = null;
     previous = null;
@@ -316,7 +346,7 @@ function publishEq(): void {
 }
 
 function openTrack(source: Source): WasmDecoder {
-  return WasmDecoder.create(
+  const opened = WasmDecoder.create(
     source.bytes,
     source.extensionHint ?? undefined,
     outRate,
@@ -324,6 +354,8 @@ function openTrack(source: Source): WasmDecoder {
     source.measured?.gainDb ?? NaN,
     source.measured?.peak ?? NaN,
   );
+  opened.set_crossfade_frames(crossfade_frames(crossfadeSeconds, outRate));
+  return opened;
 }
 
 /// One turn of decode-into-the-ring, then reschedule.
@@ -394,9 +426,25 @@ function pump(): void {
       const maxSamples = Math.min(contiguousFrames * channels, budget);
       const written = decoder.read(ring, writeIndex * channels, maxSamples);
       if (written === 0) {
-        if (decoder.is_finished && !handOff(control)) {
-          Atomics.store(control, CONTROL.eos, 1);
+        if (!decoder.is_finished) break;
+        // The track's last audio may still be held back for a crossfade
+        // (Phase 4 M3). It fades into the queued track when one is queued,
+        // may be faded into, and a crossfade is set; otherwise it is handed
+        // over as it is, ahead of the seam, which keeps the hand-off gapless.
+        const held = decoder.held_frames > 0;
+        const fade = held && crossfadeSeconds > 0 && queued?.crossfade === true;
+        if (held && !fade) {
+          decoder.release_tail();
+          continue;
         }
+        if (handOff(control, fade)) break;
+        // The queued track would not open: what was held for it is still
+        // this track's end.
+        if (held) {
+          decoder.release_tail();
+          continue;
+        }
+        Atomics.store(control, CONTROL.eos, 1);
         break;
       }
 
@@ -483,7 +531,7 @@ function runAnalysis(): void {
 /// -- is already in the ring by the time this runs. So the incoming track's
 /// first frame goes in immediately behind it with nothing between them, and
 /// `writtenFrames` right now is exactly the frame the boundary sits at.
-function handOff(control: Int32Array): boolean {
+function handOff(control: Int32Array, fade: boolean): boolean {
   if (!queued || !current) return false;
 
   let opened: WasmDecoder;
@@ -509,6 +557,12 @@ function handOff(control: Int32Array): boolean {
     Atomics.add(control, CONTROL.trackIndex, 1);
   }
 
+  // Fading: the boundary above is the held tail's first frame, since none of
+  // it has been written, and the tail moves into the incoming decoder to be
+  // mixed into its first blocks (decisions 21-24).
+  if (fade && decoder) {
+    opened.crossfade_from(decoder, replayGain.mode, replayGain.preampDb, replayGain.preventClipping);
+  }
   previous = { index: decodingIndex, source: current };
   current = queued;
   queued = null;
