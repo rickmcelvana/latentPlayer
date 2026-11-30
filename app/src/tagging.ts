@@ -189,13 +189,14 @@ export async function coverAddress(releaseId: string): Promise<string> {
   return mbCoverUrl(releaseId);
 }
 
-/// A URL an `<img>` can show for a release's front cover. The desktop webview
-/// loads the Archive directly; a browser page under this app's
-/// `Cross-Origin-Embedder-Policy` may only show a cross-origin image it fetched
-/// in CORS mode, so the web shell wraps the bytes in a blob URL.
+/// A URL an `<img>` can show for a release's front cover. Both shells serve
+/// the page with `Cross-Origin-Embedder-Policy: require-corp`, under which a
+/// plain cross-origin `<img>` is blocked (the Archive redirects to archive.org,
+/// which sends no `Cross-Origin-Resource-Policy`), so the cover is fetched in
+/// CORS mode -- the Archive allows it -- and shown as a blob URL, on the
+/// desktop as on the web.
 export async function coverPreview(releaseId: string): Promise<string> {
   const url = await coverAddress(releaseId);
-  if (isTauri()) return url;
   const response = await fetch(url, { mode: "cors", credentials: "omit" });
   if (!response.ok) throw new Error(`no cover (${response.status})`);
   return URL.createObjectURL(await response.blob());

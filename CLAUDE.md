@@ -930,7 +930,7 @@ app whenever the connection was alive (an `if let` holding a `MutexGuard` across
 on both shells beside search, stored with the playlist; the library now records **listening
 history locally** (date added, plays, last played -- a third `ScrobbleTracker`, the same
 rule), surviving rescans. Local library only. `/smart.html` 26/26.
-**M8 (tag editing + MusicBrainz) is built, awaiting a live look**: `player-core::tagwrite`
+**M8 (tag editing + MusicBrainz) is done and user-confirmed**: `player-core::tagwrite`
 (lofty writes, symphonia reads back; files replaced whole) and `player-core::musicbrainz`
 (IO-free; one request a second; track or whole-album lookup; cover art offered, off by
 default), a tag editor on every local row. It also fixed WAV tags, which symphonia 0.6.1

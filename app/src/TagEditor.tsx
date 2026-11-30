@@ -126,11 +126,16 @@ export function TagEditor({ row, library, onClose, onSaved }: Props) {
     setEmbedCover(false);
     if (!chosen) return;
     let live = true;
+    let shown: string | null = null;
     coverPreview(chosen.id)
-      .then((url) => live && setCoverUrl(url))
+      .then((url) => {
+        if (live) setCoverUrl((shown = url));
+        else URL.revokeObjectURL(url);
+      })
       .catch(() => live && setCoverUrl(null));
     return () => {
       live = false;
+      if (shown) URL.revokeObjectURL(shown);
     };
   }, [chosen]);
 

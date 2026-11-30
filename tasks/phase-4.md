@@ -18,7 +18,7 @@ hits first rather than by what unlocks what.
 - **M5 -- System tray and mini-player.** Done and user-confirmed (2026-11-29).
 - **M6 -- Synced lyrics.** Done and user-confirmed on the desktop (2026-11-29).
 - **M7 -- Smart playlists.** Done and user-confirmed (2026-11-29).
-- **M8 -- Tag editing with MusicBrainz lookup.** Built, awaiting a live look.
+- **M8 -- Tag editing with MusicBrainz lookup.** Done and user-confirmed (2026-11-29).
 - **Later in the phase, unordered:** reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
   output-device change, offline caching of server tracks, EQ coefficient smoothing).
@@ -631,7 +631,7 @@ played."
     chunks ahead of `data` (byte for byte, audio untouched) because lofty appends after the
     audio and a reader that stops at `data` would never see it.
 
-## M8 -- built, awaiting a live look (2026-11-29)
+## M8 -- done and user-confirmed (2026-11-29)
 
 - `player-core`: `tagwrite.rs` (the writer, `write_file`, the RIFF reordering),
   `musicbrainz/` (requests, answers, `match_files`, `changes_for_track`,
@@ -654,3 +654,13 @@ re-reading its row with its history). Live: on the desktop over the debug port, 
 release search, release and proposal written to three scratch files with the cover embedded
 and their rows re-read; in the web build, the editor matched a scratch album to the real
 *Post*, previewed its cover, and wrote both files and their covers.
+
+User-confirmed live (2026-11-29): tags saved and the MusicBrainz lookup matched the album,
+on both shells. One bug, desktop only: **the cover preview stayed blank**. The desktop
+webview serves the page with the same `Cross-Origin-Embedder-Policy: require-corp` as the
+web build, and the Archive's redirect target (archive.org) sends no
+`Cross-Origin-Resource-Policy`, so a plain `<img>` of the Archive's address is blocked
+there too -- only the web path had wrapped it. `coverPreview` now fetches in CORS mode and
+shows a blob URL on both shells (revoked when the release changes). Checked in the desktop
+webview over the debug port: the plain `<img>` errors, the blob preview loads at 500x495.
+Embedding was never affected (it is fetched in Rust).
