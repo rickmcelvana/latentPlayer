@@ -105,7 +105,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "keyring",
  "log",
@@ -3434,7 +3434,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "getrandom 0.3.4",
@@ -3452,7 +3452,7 @@ dependencies = [
 
 [[package]]
 name = "player-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "image",
@@ -3467,7 +3467,7 @@ dependencies = [
 
 [[package]]
 name = "player-rt-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "player-core",
