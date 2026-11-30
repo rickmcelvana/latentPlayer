@@ -132,7 +132,86 @@ pub fn read_tags(source: &dyn PlaybackSource) -> Result<TrackTags, PlayerError> 
         }
     }
 
+    // A WAV's own tags -- its RIFF `INFO` list and `id3 ` chunk -- are read by
+    // lofty, because symphonia 0.6.1's WAV reader collects the INFO list and
+    // then drops it (`WavReader::try_new` keeps only metadata from *outside*
+    // the RIFF structure). Without this a WAV tagged by any tool, this app's
+    // own tag editor included (Phase 4 M8), reads as untagged. They only fill
+    // what symphonia left empty, so a leading ID3v2 tag still wins.
+    if source
+        .extension_hint()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave"))
+    {
+        fill_from_riff(&mut tags, source);
+    }
+
     Ok(tags)
+}
+
+/// Fills `tags`' empty text fields from a WAV's `id3 ` chunk and `INFO` list,
+/// as lofty reads them. Best effort: a file lofty cannot read leaves `tags` as
+/// symphonia found it.
+fn fill_from_riff(tags: &mut TrackTags, source: &dyn PlaybackSource) {
+    use lofty::config::ParseOptions;
+    use lofty::file::TaggedFileExt;
+    use lofty::tag::ItemKey;
+
+    let Ok(reader) = source.open() else { return };
+    let mut reader = std::io::BufReader::new(reader);
+    let Ok(probe) = lofty::probe::Probe::new(&mut reader).guess_file_type() else {
+        return;
+    };
+    let Ok(file) = probe
+        .options(ParseOptions::new().read_properties(false))
+        .read()
+    else {
+        return;
+    };
+    // The ID3v2 chunk first, since it can say more than INFO can.
+    let mut found: Vec<_> = file.tags().iter().collect();
+    found.sort_by_key(|tag| tag.tag_type() != lofty::tag::TagType::Id3v2);
+    let text = |key: ItemKey| {
+        found
+            .iter()
+            .find_map(|tag| tag.get_string(key).map(str::to_string))
+    };
+    let number = |key: ItemKey| {
+        text(key).and_then(|v| {
+            v.split('/')
+                .next()
+                .and_then(|n| n.trim().parse::<u32>().ok())
+        })
+    };
+    tags.title = tags.title.take().or_else(|| text(ItemKey::TrackTitle));
+    tags.artist = tags.artist.take().or_else(|| text(ItemKey::TrackArtist));
+    tags.album = tags.album.take().or_else(|| text(ItemKey::AlbumTitle));
+    tags.album_artist = tags
+        .album_artist
+        .take()
+        .or_else(|| text(ItemKey::AlbumArtist));
+    tags.genre = tags.genre.take().or_else(|| text(ItemKey::Genre));
+    tags.track_number = tags.track_number.or_else(|| number(ItemKey::TrackNumber));
+    tags.disc_number = tags.disc_number.or_else(|| number(ItemKey::DiscNumber));
+    tags.year = tags
+        .year
+        .or_else(|| text(ItemKey::RecordingDate).and_then(|date| leading_year(&date)))
+        .or_else(|| number(ItemKey::Year));
+    // The cover, from the ID3v2 chunk (INFO has no place for one): the front
+    // cover if it names one, else the first picture -- `apply_revision`'s rule.
+    if tags.cover.is_none() {
+        use lofty::picture::PictureType;
+        let pictures: Vec<_> = found.iter().flat_map(|tag| tag.pictures()).collect();
+        let chosen = pictures
+            .iter()
+            .find(|p| p.pic_type() == PictureType::CoverFront)
+            .or_else(|| pictures.first());
+        if let Some(picture) = chosen {
+            tags.cover = Some(CoverArt {
+                media_type: picture.mime_type().map(|m| m.as_str().to_string()),
+                data: picture.data().to_vec(),
+            });
+        }
+    }
 }
 
 /// Rate, channel count and length, off the container's own track description.

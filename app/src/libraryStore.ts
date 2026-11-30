@@ -294,6 +294,26 @@ export async function putLoudness(id: string, loudness: StoredLoudness): Promise
   });
 }
 
+/// Replaces rows read again after their tags were written (Phase 4 M8),
+/// keeping each one's history and, since a tag edit leaves the audio alone, its
+/// loudness -- `Library::reread`'s web half.
+export async function updateRows(tracks: StoredTrack[], covers: Map<string, Blob>): Promise<void> {
+  await withStore([TRACKS, COVERS], "readwrite", async (tx) => {
+    const store = tx.objectStore(TRACKS);
+    for (const track of tracks) {
+      const old = await promisify(store.get(track.id) as IDBRequest<StoredTrack | undefined>);
+      store.put({
+        ...track,
+        added: old?.added ?? track.added ?? Math.floor(Date.now() / 1000),
+        plays: old?.plays ?? 0,
+        lastPlayed: old?.lastPlayed ?? null,
+        loudness: track.loudness ?? old?.loudness ?? null,
+      });
+    }
+    for (const [id, blob] of covers) tx.objectStore(COVERS).put(blob, id);
+  });
+}
+
 /// Counts one play of row `id`, begun at `at` (seconds since the epoch) --
 /// `Library::record_play`'s web half. A row that has gone is left gone.
 export async function recordPlay(id: string, at: number): Promise<void> {

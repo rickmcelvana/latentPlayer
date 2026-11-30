@@ -1243,6 +1243,124 @@ pub fn lrclib_result(status: u16, bytes: &[u8]) -> String {
     }
 }
 
+/// A file's bytes with tag changes applied (Phase 4 M8): `player_core::tagwrite`,
+/// the same writer the desktop runs. `changes_json` is a `TagChanges`; a cover,
+/// when given, becomes the front cover. Fails with the reason, leaving the file
+/// as it was.
+#[wasm_bindgen(js_name = applyTagChanges)]
+pub fn apply_tag_changes(
+    bytes: &[u8],
+    changes_json: &str,
+    cover: Option<Vec<u8>>,
+    cover_type: Option<String>,
+) -> Result<Vec<u8>, JsValue> {
+    let changes: player_core::tagwrite::TagChanges = serde_json::from_str(changes_json)
+        .map_err(|e| JsValue::from_str(&format!("bad tag changes: {e}")))?;
+    let cover = cover.map(|data| player_core::tagwrite::NewCover {
+        data,
+        media_type: cover_type,
+    });
+    player_core::tagwrite::apply(bytes, &changes, cover.as_ref())
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// MusicBrainz's recording search URL (M8b), or empty with no title.
+#[wasm_bindgen(js_name = mbRecordingSearchUrl)]
+pub fn mb_recording_search_url(
+    title: &str,
+    artist: Option<String>,
+    album: Option<String>,
+) -> String {
+    use player_core::musicbrainz;
+    musicbrainz::recording_search_url(
+        musicbrainz::API_ROOT,
+        title,
+        artist.as_deref(),
+        album.as_deref(),
+    )
+    .unwrap_or_default()
+}
+
+/// MusicBrainz's release search URL, or empty with no album.
+#[wasm_bindgen(js_name = mbReleaseSearchUrl)]
+pub fn mb_release_search_url(album: &str, artist: Option<String>) -> String {
+    use player_core::musicbrainz;
+    musicbrainz::release_search_url(musicbrainz::API_ROOT, album, artist.as_deref())
+        .unwrap_or_default()
+}
+
+#[wasm_bindgen(js_name = mbReleaseUrl)]
+pub fn mb_release_url(id: &str) -> String {
+    use player_core::musicbrainz;
+    musicbrainz::release_url(musicbrainz::API_ROOT, id)
+}
+
+#[wasm_bindgen(js_name = mbCoverUrl)]
+pub fn mb_cover_url(release_id: &str) -> String {
+    player_core::musicbrainz::cover_url(release_id)
+}
+
+/// The least time between two MusicBrainz requests, in milliseconds.
+#[wasm_bindgen(js_name = mbMinIntervalMs)]
+pub fn mb_min_interval_ms() -> f64 {
+    player_core::musicbrainz::MIN_INTERVAL_MS as f64
+}
+
+fn mb_result<T: serde::Serialize>(
+    result: Result<T, player_core::musicbrainz::MusicBrainzError>,
+) -> String {
+    match result {
+        Ok(value) => serde_json::json!({ "ok": true, "value": value }).to_string(),
+        Err(error) => serde_json::json!({ "ok": false, "error": error.to_string() }).to_string(),
+    }
+}
+
+/// Reads a recording search: `{"ok":true,"value":[RecordingMatch]}` or an error.
+#[wasm_bindgen(js_name = mbParseRecordings)]
+pub fn mb_parse_recordings(status: u16, body: &[u8]) -> String {
+    mb_result(player_core::musicbrainz::parse_recording_search(
+        status, body,
+    ))
+}
+
+#[wasm_bindgen(js_name = mbParseReleases)]
+pub fn mb_parse_releases(status: u16, body: &[u8]) -> String {
+    mb_result(player_core::musicbrainz::parse_release_search(status, body))
+}
+
+#[wasm_bindgen(js_name = mbParseRelease)]
+pub fn mb_parse_release(status: u16, body: &[u8]) -> String {
+    mb_result(player_core::musicbrainz::parse_release(status, body))
+}
+
+/// What a release proposes for each file: `[TagChanges | null]`, matched by
+/// `musicbrainz::match_files` -- the desktop's `mb_propose_album`.
+#[wasm_bindgen(js_name = mbProposeAlbum)]
+pub fn mb_propose_album(files_json: &str, release_json: &str) -> Result<String, JsValue> {
+    use player_core::musicbrainz::{changes_for_track, match_files, FileFacts, Release};
+    let files: Vec<FileFacts> =
+        serde_json::from_str(files_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let release: Release =
+        serde_json::from_str(release_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let proposals: Vec<_> = match_files(&files, &release)
+        .into_iter()
+        .map(|place| place.and_then(|(m, t)| changes_for_track(&release, m, t)))
+        .collect();
+    serde_json::to_string(&proposals).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// The tags a recording on one release gives one file.
+#[wasm_bindgen(js_name = mbProposeTrack)]
+pub fn mb_propose_track(recording_json: &str, release_json: &str) -> Result<String, JsValue> {
+    use player_core::musicbrainz::{changes_for_recording, RecordingMatch, ReleaseSummary};
+    let recording: RecordingMatch =
+        serde_json::from_str(recording_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let release: ReleaseSummary =
+        serde_json::from_str(release_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    serde_json::to_string(&changes_for_recording(&recording, &release))
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
 /// Builds the URL for one star, unstar or rating (Phase 2 M4).
 ///
 /// The reason this is not "an endpoint and an id" from TypeScript: `star` spells

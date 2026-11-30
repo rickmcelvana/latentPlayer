@@ -22,6 +22,11 @@ serde_json = "1"
 # to make, and not used for anything else here. Pure Rust and no_std-capable, so
 # it builds for wasm32 like the rest of this crate.
 md-5 = "0.11"
+# Writing tags (Phase 4 M8). Symphonia only reads; lofty (MIT OR Apache-2.0)
+# writes ID3v2, Vorbis comments, MP4 ilst, APE and RIFF INFO, pure Rust and
+# in memory as well as on files, so the web shell runs the same writer over a
+# file's bytes in wasm.
+lofty = "0.25"
 
 # cpal doesn't target wasm32 -- native playback output lives behind this cfg
 # and is simply absent from wasm builds (player-rt-wasm drives output via the

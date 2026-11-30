@@ -1,0 +1,250 @@
+{
+ "id": "0119ac37-0ba6-490a-ac2f-c04b38b09164",
+ "title": "Post",
+ "date": "1995-06-09",
+ "artist-credit": [
+  {
+   "name": "Björk",
+   "joinphrase": "",
+   "artist": {
+    "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+   }
+  }
+ ],
+ "release-group": {
+  "id": "b2a6e057-087d-3ae5-a6e5-7f5fa39808ff",
+  "primary-type": "Album"
+ },
+ "cover-art-archive": {
+  "front": true
+ },
+ "media": [
+  {
+   "position": 1,
+   "format": "CD",
+   "track-count": 11,
+   "tracks": [
+    {
+     "id": "874f6285-5bc5-3910-8925-30213af7a2e9",
+     "position": 1,
+     "number": "1",
+     "title": "Army of Me",
+     "length": 234093,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "8b189d0c-8a13-4813-8882-3e648938ef2d",
+      "title": "Army of Me"
+     }
+    },
+    {
+     "id": "d69f5b86-4423-38be-b3af-1241e18f6eb6",
+     "position": 2,
+     "number": "2",
+     "title": "Hyper‐Ballad",
+     "length": 321533,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "65bf94b8-6d5d-4254-aa5f-a939b1794303",
+      "title": "Hyper‐Ballad"
+     }
+    },
+    {
+     "id": "4fe92453-b300-389c-9132-5f42bf46f9f5",
+     "position": 3,
+     "number": "3",
+     "title": "The Modern Things",
+     "length": 250040,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "c13c35df-b6d6-4a48-9f05-91cc1308407b",
+      "title": "The Modern Things"
+     }
+    },
+    {
+     "id": "2fe97c3d-c04a-3584-b1f9-08349c5cb89d",
+     "position": 4,
+     "number": "4",
+     "title": "It’s Oh So Quiet",
+     "length": 218733,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "21b06466-19bd-4089-808e-5bb762dab782",
+      "title": "It’s Oh So Quiet"
+     }
+    },
+    {
+     "id": "20c4d54d-7868-393a-aaa8-f7ba5c7d37fd",
+     "position": 5,
+     "number": "5",
+     "title": "Enjoy",
+     "length": 237000,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "932345be-a9d0-4965-b584-cd780d1a17bc",
+      "title": "Enjoy"
+     }
+    },
+    {
+     "id": "7d04bc47-8781-3bf1-9ca8-8cf2416bb049",
+     "position": 6,
+     "number": "6",
+     "title": "You’ve Been Flirting Again",
+     "length": 149760,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "a616960a-4327-4359-82b0-4692417ee4a5",
+      "title": "You’ve Been Flirting Again"
+     }
+    },
+    {
+     "id": "66ba666b-db66-34d1-a4f4-e28394429d8d",
+     "position": 7,
+     "number": "7",
+     "title": "Isobel",
+     "length": 347040,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "3ffa5562-21a4-4ea1-9b3d-1b28c895fc4f",
+      "title": "Isobel"
+     }
+    },
+    {
+     "id": "7648affb-2cdc-396f-adf6-1333e95bbcc4",
+     "position": 8,
+     "number": "8",
+     "title": "Possibly Maybe",
+     "length": 306760,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "a6287b52-f085-4548-8c60-2740af19b3d7",
+      "title": "Possibly Maybe"
+     }
+    },
+    {
+     "id": "756ddc45-3ee2-3371-a927-59a53e3b275b",
+     "position": 9,
+     "number": "9",
+     "title": "I Miss You",
+     "length": 243800,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "4ae3d628-e2ae-4ef4-acc6-d645d1f36a2c",
+      "title": "I Miss You"
+     }
+    },
+    {
+     "id": "018446fe-e221-3d15-8376-ace3461493bf",
+     "position": 10,
+     "number": "10",
+     "title": "Cover Me",
+     "length": 126240,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "5ce0208f-1841-4626-b2e7-9bc5c5c2f156",
+      "title": "Cover Me"
+     }
+    },
+    {
+     "id": "27a9b75e-0cf7-3af8-a61c-1b6a84764db8",
+     "position": 11,
+     "number": "11",
+     "title": "Headphones",
+     "length": 340360,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "recording": {
+      "id": "5a9658c9-e9d1-4e75-bdd0-dbd4d7499280",
+      "title": "Headphones"
+     }
+    }
+   ]
+  }
+ ]
+}

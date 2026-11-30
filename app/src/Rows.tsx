@@ -142,6 +142,9 @@ export interface RowProps {
   /// A `-` button, for rows that can be taken out of the list they are in --
   /// a track inside a server playlist. Omitted everywhere else.
   onRemove?: () => void;
+  /// An edit button (Phase 4 M8): a local library row's tags. Omitted for
+  /// server rows, whose files the server alone may change.
+  onEdit?: () => void;
 }
 
 export function Row({
@@ -155,6 +158,7 @@ export function Row({
   onQueue,
   marks,
   onRemove,
+  onEdit,
 }: RowProps) {
   return (
     <li>
@@ -176,6 +180,11 @@ export function Row({
         <Rating rating={marks.rating ?? null} onRate={marks.onRate} label={name} />
       )}
       {marks && <Star starred={marks.starred} onStar={marks.onStar} label={name} />}
+      {onEdit && (
+        <button type="button" className="queue edit" aria-label={`Edit the tags of ${name}`} title="Edit tags" onClick={onEdit}>
+          &#9998;
+        </button>
+      )}
       {onQueue && (
         <button type="button" className="queue" aria-label={`Queue ${name}`} onClick={onQueue}>
           +

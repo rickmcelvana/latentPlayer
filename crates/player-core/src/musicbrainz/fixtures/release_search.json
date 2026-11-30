@@ -1,0 +1,60 @@
+{
+ "releases": [
+  {
+   "id": "13961fc8-a039-3913-b274-244706b90b76",
+   "score": 100,
+   "title": "Post",
+   "date": "1995-06-13",
+   "country": "CA",
+   "status": "Official",
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Björk",
+     "joinphrase": "",
+     "artist": {
+      "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "b2a6e057-087d-3ae5-a6e5-7f5fa39808ff",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "CD",
+     "track-count": 11
+    }
+   ]
+  },
+  {
+   "id": "a70c8905-2229-4be9-8c4d-01f1f19a3ec8",
+   "score": 100,
+   "title": "Post",
+   "date": "2019-04-26",
+   "country": "GB",
+   "status": "Official",
+   "track-count": 11,
+   "artist-credit": [
+    {
+     "name": "Björk",
+     "joinphrase": "",
+     "artist": {
+      "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "b2a6e057-087d-3ae5-a6e5-7f5fa39808ff",
+    "primary-type": "Album"
+   },
+   "media": [
+    {
+     "format": "Cassette",
+     "track-count": 11
+    }
+   ]
+  }
+ ]
+}

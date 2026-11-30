@@ -1,0 +1,96 @@
+{
+ "count": 1,
+ "recordings": [
+  {
+   "id": "7fb3ad99-7c1e-4cb5-81d5-32021ebecf4d",
+   "score": 100,
+   "title": "Hyperballad",
+   "length": 305586,
+   "artist-credit": [
+    {
+     "name": "Björk",
+     "joinphrase": "",
+     "artist": {
+      "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+     }
+    }
+   ],
+   "releases": [
+    {
+     "id": "859be753-1c86-4672-8785-4e9387e30496",
+     "title": "Post Live",
+     "date": "",
+     "country": "XW",
+     "status": "Official",
+     "track-count": 13,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "9fe6adb7-edf6-3f64-adc5-ff0be5191712",
+      "primary-type": "Album"
+     },
+     "media": [
+      {
+       "position": 1,
+       "format": "Digital Media",
+       "track": [
+        {
+         "id": "936834cd-3db5-42ee-b474-526f4fdd2877",
+         "number": "7",
+         "title": "Hyperballad",
+         "length": 306000
+        }
+       ],
+       "track-count": 13,
+       "track-offset": 6
+      }
+     ]
+    },
+    {
+     "id": "870257e6-9131-47dd-be7a-35a527f14e29",
+     "title": "Livebox",
+     "date": "2003",
+     "country": "US",
+     "status": "Official",
+     "track-count": 60,
+     "artist-credit": [
+      {
+       "name": "Björk",
+       "joinphrase": "",
+       "artist": {
+        "id": "87c5dedd-371d-4a53-9f7f-80522fb7f3cb"
+       }
+      }
+     ],
+     "release-group": {
+      "id": "bb35b015-71be-4411-b4d6-3a6cac340dd8",
+      "primary-type": "Album"
+     },
+     "media": [
+      {
+       "position": 2,
+       "format": "CD",
+       "track": [
+        {
+         "id": "9cc745e5-2cb8-4345-aaff-22451928b6a7",
+         "number": "7",
+         "title": "Hyperballad",
+         "length": 305586
+        }
+       ],
+       "track-count": 13,
+       "track-offset": 6
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -17,9 +17,9 @@ hits first rather than by what unlocks what.
   In two halves: M4a ListenBrainz and everything the services share, M4b Last.fm.
 - **M5 -- System tray and mini-player.** Done and user-confirmed (2026-11-29).
 - **M6 -- Synced lyrics.** Done and user-confirmed on the desktop (2026-11-29).
-- **M7 -- Smart playlists.** Built, awaiting a live look.
-- **Later in the phase, unordered:** tag editing with
-  MusicBrainz lookup, reference-track loudness-matched
+- **M7 -- Smart playlists.** Done and user-confirmed (2026-11-29).
+- **M8 -- Tag editing with MusicBrainz lookup.** Built, awaiting a live look.
+- **Later in the phase, unordered:** reference-track loudness-matched
   A/B, and the engineering debts (Opus, headerless-VBR durations, reopening on an
   output-device change, offline caching of server tracks, EQ coefficient smoothing).
 
@@ -568,7 +568,7 @@ row now return in 6ms.
     (and their length) updated as they are edited. A smart playlist's row says "smart" and
     its live count, and has an Edit button.
 
-## M7 -- built, awaiting a live look (2026-11-29)
+## M7 -- done and user-confirmed (2026-11-29)
 
 - `player-core::library`: `LibraryTrack::{added, plays, last_played}`, `Playlist::rules`,
   history carried through `scan`, `record_play`, and the pre-M7 backfill on open.
@@ -584,3 +584,73 @@ through wasm landing on a row in this browser's IndexedDB and surviving a rescan
 the desktop over the debug port: a 20-second fixture correctly earning no play, a play
 counted at the halfway point landing on its row, kept across a rescan, and a smart
 playlist's rules round-tripping through the index. The editor drawn in the web build.
+
+User-confirmed live (2026-11-29): "It's working. The play count went up for the tracks I
+played."
+
+## M8 decisions -- tag editing with MusicBrainz lookup
+
+50. **Writing is lofty's, reading stays symphonia's.** `player-core::tagwrite` (lofty 0.25,
+    MIT OR Apache-2.0) writes the format's main tag -- ID3v2 for MP3/AAC/WAV/AIFF, Vorbis
+    comments for FLAC/Ogg, `ilst` for MP4 -- and its tests read every write back through
+    `tags::read_tags`, the reader the whole app trusts. In memory (`apply` takes bytes and
+    returns bytes), so the web shell runs the same writer in wasm. A change is three-way per
+    field: absent leaves it, empty removes it, anything else sets it -- and absent is left
+    *out* of the JSON, never `null`, which `/tags.html` caught being read as a value.
+51. **Files are replaced whole, never half-written.** Natively: the new bytes go to a
+    temporary file beside the original, synced, then renamed over it. On the web:
+    `createWritable` writes a swap file that replaces the original only on `close`. Write
+    permission is asked for on the web when Save is pressed (a folder added for reading was
+    only granted that), as the first thing that click does.
+52. **MusicBrainz is asked only when the listener presses the lookup button** -- it sends
+    the artist, title and album to musicbrainz.org -- at most once a second (its limit, kept
+    by both transports), named as it asks (`LatentPlayer/<version> ( https://latentbeats.com
+    )` natively; a browser cannot set `User-Agent`). The requests, the three answer shapes,
+    the matching and the tags it makes are `player-core::musicbrainz`, IO-free; the fixtures
+    are trimmed real answers (MusicBrainz core data is CC0).
+53. **Track and album** (user decision): one track is matched to a *recording* and one of
+    its releases (no second request -- the search already says where it sits); a whole album
+    -- the rows sharing the album and album artist -- to a *release*. Files are matched to a
+    release's tracks by score: the same track and disc number (1.0), title likeness up to 1.0
+    with punctuation ignored (a release spells it "Hyper‐Ballad" with U+2010), a length
+    within three seconds (0.6); greedily, no track given twice, nothing under 0.6 trusted. A
+    wrong number with the right title and length goes to the right track.
+54. **Every change is seen before it is written.** The form shows the proposal with changed
+    fields marked, a per-track table for an album, and how many files will be rewritten;
+    nothing touches a file until Save. Genre is never proposed -- it is the listener's.
+    MusicBrainz identifiers are written under Picard's names.
+55. **Cover art is offered, off by default** (user decision): the release's front cover from
+    the Cover Art Archive, shown in the review step and embedded as the front cover only when
+    ticked. Natively the URL must be a Cover Art Archive address (`fetch_cover`), so the
+    command cannot fetch arbitrary URLs; on the web the preview is fetched in CORS mode and
+    shown as a blob, as server covers are, because of this app's COEP header.
+56. **A WAV's own tags are now read, and written where they will be read.** symphonia 0.6.1's
+    WAV reader collects a RIFF `INFO` list and then drops it, so a WAV tagged by *any* tool
+    read as untagged; `tags.rs` now fills what symphonia left empty from lofty's reading of
+    the `id3 ` chunk and `INFO` (cover included). Writing a WAV sets both, and moves metadata
+    chunks ahead of `data` (byte for byte, audio untouched) because lofty appends after the
+    audio and a reader that stops at `data` would never see it.
+
+## M8 -- built, awaiting a live look (2026-11-29)
+
+- `player-core`: `tagwrite.rs` (the writer, `write_file`, the RIFF reordering),
+  `musicbrainz/` (requests, answers, `match_files`, `changes_for_track`,
+  `changes_for_recording`; `http.rs` the throttled native transport), `tags.rs` (WAV tags
+  through lofty), `library.rs` (`path_of`, `reread` keeping history and loudness).
+- Desktop: `src-tauri/src/tagging.rs` (`write_tags`, the library lock never held across a
+  file write) and `musicbrainz.rs` (searches, release, proposals, `fetch_cover`). Web: the
+  wasm bindings, `tagging.ts` (both shells' adapter; the web throttle and handle writes),
+  `libraryStore.updateRows`.
+- `TagEditor.tsx`, an edit button on local rows (`Rows.tsx`), wired in `LibraryPanel.tsx`.
+
+Verified: 23 new unit tests (lofty writes of MP3, FLAC -- a hand-built one-frame stream with
+real CRCs, since symphonia will not probe a FLAC with no audio -- and WAV read back through
+symphonia; untouched fields kept, empty removing, covers replacing, a file on disk replaced
+whole with nothing left beside it, a WAV's audio byte-identical; MusicBrainz URLs, all three
+answer shapes, matching and tags against real answers), 641 tests in all, and **13/13** at
+`/tags.html` in a real browser (the wasm writer, MusicBrainz through a fake service a second
+apart, and the real `writeTags` rewriting a file in the origin's private file system and
+re-reading its row with its history). Live: on the desktop over the debug port, a real
+release search, release and proposal written to three scratch files with the cover embedded
+and their rows re-read; in the web build, the editor matched a scratch album to the real
+*Post*, previewed its cover, and wrote both files and their covers.

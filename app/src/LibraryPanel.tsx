@@ -33,6 +33,7 @@ import {
 } from "./library";
 import type { PlaylistTrack } from "./playlist";
 import { SmartPlaylistEditor } from "./SmartPlaylistEditor";
+import { TagEditor } from "./TagEditor";
 import { emptyRules, evaluate, readRules, type SmartRules } from "./smart";
 
 /// How often the loudness measurer's progress is read while it runs.
@@ -73,6 +74,8 @@ export function LibraryPanel({
   /// The smart playlist being edited (Phase 4 M7): a new one, an existing one,
   /// or none.
   const [editing, setEditing] = useState<LibraryPlaylist | "new" | null>(null);
+  /// The row whose tags are being edited (Phase 4 M8).
+  const [tagging, setTagging] = useState<LibraryTrack | null>(null);
 
   const refresh = useCallback(async () => {
     const [nextRows, nextFolders, nextPlaylists] = await Promise.all([
@@ -444,6 +447,19 @@ export function LibraryPanel({
           )}
           {error && <p className="error">{error}</p>}
 
+          {tagging && (
+            <TagEditor
+              key={tagging.id}
+              row={tagging}
+              library={rows}
+              onClose={() => setTagging(null)}
+              onSaved={(message) => {
+                setStatus(message);
+                void refresh();
+              }}
+            />
+          )}
+
           {rows.length === 0 && !scanning && (
             <p className="hint">
               Add a folder of music and its tags, album art and lengths get read
@@ -466,6 +482,7 @@ export function LibraryPanel({
                   durationSeconds={row.durationSeconds}
                   onOpen={() => void handlePlay(index)}
                   onQueue={() => void handleQueue(row)}
+                  onEdit={() => setTagging(row)}
                 />
               ))}
             </ol>

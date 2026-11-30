@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+  Dev-only harness for Phase 4 M8 (tag editing and MusicBrainz lookup) on the web shell. Served at
+  /tags.html by `npm run dev`; not in vite's build inputs, so it never ships.
+  The native counterpart is the tagwrite and musicbrainz unit tests in player-core.
+
+  Writes only in this origin's private file system and a library folder of its
+  own, both removed again; MusicBrainz is a fake in the page.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>tags smoke</title>
+    <style>
+      body { background: #14161a; color: #dfe3ea; font: 13px/1.6 ui-monospace, monospace; padding: 24px; }
+      button { font: inherit; padding: 6px 10px; background: #1d2027; color: inherit; border: 1px solid #333842; border-radius: 4px; }
+      pre { white-space: pre-wrap; }
+      .note { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <p>Holds the web shell's tag writing and MusicBrainz lookup to player-core's answers.</p>
+    <p class="note">Sends nothing over the network.</p>
+    <button id="run">Run</button>
+    <pre id="out"></pre>
+    <script type="module" src="/src/tagsSmoke.ts"></script>
+  </body>
+</html>

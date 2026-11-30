@@ -15,6 +15,7 @@ pub mod library;
 pub mod listens;
 pub mod loudness;
 pub mod lyrics;
+pub mod musicbrainz;
 pub mod onset;
 pub mod phase;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +34,7 @@ pub mod stream;
 /// design -- the shells move the bytes, this decides what they mean.
 pub mod subsonic;
 pub mod tags;
+pub mod tagwrite;
 pub mod tap;
 pub mod tempo;
 

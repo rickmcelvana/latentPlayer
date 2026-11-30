@@ -9,8 +9,10 @@ mod listens;
 mod lyrics;
 mod measure;
 mod media;
+mod musicbrainz;
 mod plays;
 mod servers;
+mod tagging;
 mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1415,6 +1417,12 @@ pub fn run() {
             servers::server_lyrics,
             lyrics::local_lyrics,
             plays::library_play_tick,
+            tagging::write_tags,
+            musicbrainz::mb_search_recordings,
+            musicbrainz::mb_search_releases,
+            musicbrainz::mb_release,
+            musicbrainz::mb_propose_album,
+            musicbrainz::mb_propose_track,
             lyrics::lrclib_lyrics,
             servers::server_scrobble_tick,
             set_mini_player,

@@ -312,6 +312,35 @@ impl Library {
         }
     }
 
+    /// The path of row `id`, if there is one.
+    pub fn path_of(&self, id: &str) -> Option<PathBuf> {
+        self.index
+            .tracks
+            .iter()
+            .find(|track| track.id == id)
+            .map(|track| track.path.clone())
+    }
+
+    /// Re-reads row `id` from its file after its tags were written (Phase 4
+    /// M8). Its history carries over, and so does its loudness: a tag edit
+    /// leaves the audio alone, and measuring it again would change nothing.
+    /// The caller saves.
+    pub fn reread(&mut self, id: &str) -> Result<(), PlayerError> {
+        let Some(index) = self.index.tracks.iter().position(|track| track.id == id) else {
+            return Ok(());
+        };
+        let old = &self.index.tracks[index];
+        let mut fresh = self.read_track(&old.path)?;
+        fresh.added = old.added;
+        fresh.plays = old.plays;
+        fresh.last_played = old.last_played;
+        if old.loudness.is_some() && fresh.loudness.is_none() {
+            fresh.loudness = old.loudness;
+        }
+        self.index.tracks[index] = fresh;
+        Ok(())
+    }
+
     /// Rows from before M7 have no `added`; their file's modification time is
     /// the closest answer, and better than every old row reading as added today.
     fn backfill_added(&mut self) {

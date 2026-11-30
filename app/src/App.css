@@ -1552,3 +1552,167 @@ input[type="range"] {
     margin: 0;
   }
 }
+
+/* The tag editor (Phase 4 M8). Drawn inside the library card, above the rows,
+   in the same inputs as the smart playlist editor; a changed field is marked
+   so nothing is written that was not seen. */
+.tag-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  font-size: 13px;
+
+  h3 {
+    margin: 0;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-h);
+  }
+
+  input[type="text"],
+  input:not([type]) {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text-h);
+    font: inherit;
+
+    &:focus {
+      outline: none;
+      border-color: var(--accent-border);
+    }
+  }
+
+  .tag-scope {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+  }
+
+  .tag-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      color: var(--text);
+    }
+  }
+
+  .tag-numbers {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    grid-column: 1 / -1;
+  }
+
+  .changed input,
+  td.changed input {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+
+  .tag-tracks {
+    width: 100%;
+    border-collapse: collapse;
+
+    th {
+      text-align: left;
+      font-weight: normal;
+      color: var(--text);
+      padding: 2px 4px;
+    }
+    td {
+      padding: 2px 4px;
+    }
+    td:nth-child(1),
+    td:nth-child(2) {
+      width: 3.5rem;
+    }
+    .tag-file {
+      max-width: 10rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text-d);
+    }
+  }
+
+  .tag-lookup,
+  .tag-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tag-actions .hint {
+    margin-right: auto;
+  }
+
+  .tag-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 14rem;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+
+    li + li {
+      border-top: 1px solid var(--border);
+    }
+    button {
+      all: unset;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 6px 10px;
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        background: var(--accent-bg);
+      }
+    }
+    .name {
+      color: var(--text-h);
+    }
+    .meta {
+      color: var(--text);
+      font-size: 12px;
+    }
+  }
+
+  .tag-cover {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    img {
+      width: 72px;
+      height: 72px;
+      object-fit: cover;
+      border-radius: 4px;
+    }
+  }
+
+  .tag-error {
+    white-space: pre-wrap;
+  }
+}
