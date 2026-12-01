@@ -93,6 +93,7 @@
   padding: 1rem 1.5rem;
 }
 
+.main-column,
 .side-column {
   display: flex;
   flex-direction: column;
@@ -143,8 +144,6 @@
 }
 
 .studio {
-  margin: 0 1.5rem 1.5rem;
-
   summary {
     display: flex;
     align-items: baseline;
@@ -702,6 +701,9 @@ input[type="range"] {
      the button row above. */
   .preset-library {
     flex-basis: 100%;
+    /* Without this a flex item is as wide as its longest preset name, and the
+       list and the folder button run out of the card instead of truncating. */
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -991,6 +993,8 @@ input[type="range"] {
   }
 
   .name {
+    flex: 1;
+    min-width: 0;
     color: var(--text-h);
     font-size: 14px;
     overflow: hidden;

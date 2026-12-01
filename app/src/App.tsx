@@ -647,6 +647,7 @@ function App() {
       {error && <p className="error app-error">{error}</p>}
 
       <div className="app-main">
+        <div className="main-column">
         {/* Visual forward (PLAN.md §4): the visualizer is the primary surface. */}
         <section className="card visual-column">
           <h2>Visualizer</h2>
@@ -668,6 +669,36 @@ function App() {
             </div>
           )}
         </section>
+
+        {/* The studio instruments (tasks/design.md D3): one disclosure, closed for a
+            listener and open for an engineer, under the visualizer it measures for.
+            Kept mounted while closed, so the EQ and the meters keep their state
+            rather than restarting on every toggle. */}
+        <details
+          className="card studio"
+          open={studioOpen}
+          onToggle={(e) => toggleStudio(e.currentTarget.open)}
+        >
+          <summary>
+            <h2>Studio</h2>
+            <span className="hint">Spectrum, equaliser, stereo field, loudness, tempo</span>
+          </summary>
+          <div className="studio-grid">
+            <Spectrum active={loaded} />
+            {/* Mounted whether or not a track is loaded: the EQ is a setting, not
+                a reading, and the listener may well set it before pressing play. */}
+            <Equalizer onError={setError} />
+            <div className="meters">
+              <Goniometer active={loaded} />
+              <Loudness active={loaded} />
+            </div>
+            {/* Its own panel rather than another row of the loudness readout: a
+                tempo is a different kind of statement about the audio than a level
+                is, and this is the one the listener-facing visuals draw. */}
+            <Musical active={loaded} />
+          </div>
+        </details>
+        </div>
 
         <div className="side-column">
           <section className="card queue">
@@ -737,34 +768,6 @@ function App() {
           </section>
         </div>
       </div>
-
-      {/* The studio instruments (tasks/design.md D3): one disclosure, closed for a
-          listener and open for an engineer. Kept mounted while closed, so the EQ
-          and the meters keep their state rather than restarting on every toggle. */}
-      <details
-        className="card studio"
-        open={studioOpen}
-        onToggle={(e) => toggleStudio(e.currentTarget.open)}
-      >
-        <summary>
-          <h2>Studio</h2>
-          <span className="hint">Spectrum, equaliser, stereo field, loudness, tempo</span>
-        </summary>
-        <div className="studio-grid">
-          <Spectrum active={loaded} />
-          {/* Mounted whether or not a track is loaded: the EQ is a setting, not
-              a reading, and the listener may well set it before pressing play. */}
-          <Equalizer onError={setError} />
-          <div className="meters">
-            <Goniometer active={loaded} />
-            <Loudness active={loaded} />
-          </div>
-          {/* Its own panel rather than another row of the loudness readout: a
-              tempo is a different kind of statement about the audio than a level
-              is, and this is the one the listener-facing visuals draw. */}
-          <Musical active={loaded} />
-        </div>
-      </details>
     </div>
   );
 }
