@@ -1405,7 +1405,8 @@ function readsMusical(id: string): boolean {
     id === "particle-field" ||
     id === "raymarched-solid" ||
     id === "oscilloscope-tunnel" ||
-    id === "kaleidoscope"
+    id === "kaleidoscope" ||
+    id === "night-drive"
   );
 }
 

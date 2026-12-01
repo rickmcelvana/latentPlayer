@@ -955,6 +955,21 @@ explicitly, since wgpu's web backend leaves it to the garbage collector.
 **Not yet live-looked** -- comfort, speed and colour on real music are a
 person's call.
 
+**Night drive (2026-12-02)** is the gallery's first scene
+(`visuals/night_drive.rs`/`.wgsl`): a synthwave road through land made of the
+spectrum's history -- the waterfall's ring of rows, in its new orientation,
+mirrored about the road with treble at the verge and bass as the outer
+mountains, shaped into peaks by a value-noise field that rides with the land.
+A striped sun sits on the horizon (beat swells it, bass makes it burn), stars
+twinkle with the treble, onsets flare the neon grid, the centroid colours it,
+loudness sets the speed (rows arrive on the ring's clock scaled by a followed
+loudness). About 0.1ms over the vectorscope at 1080p. Native `visual_smoke`
+137/137, `/visualizer.html` 150/150. **A trap the web found and the desktop
+cannot:** Tint rejects `fwidth` (any derivative) under non-uniform control flow
+and invalidates the whole shader, while naga accepts it -- so a visual using
+derivatives must take them at the top of the fragment shader and branch with
+`select`; only the web smoke catches the mistake. Not yet live-looked.
+
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a
 self-hosted server's CA in the OS store does nothing -- so the obvious advice

@@ -334,6 +334,9 @@ pub enum VisualKind {
     /// The gallery's first abstract visual (2026-12-01): an endless folded
     /// lattice flown through, moved by the bands, the onsets and the beat.
     Kaleidoscope,
+    /// The gallery's first scene (2026-12-02): a road at night through a
+    /// landscape made of the spectrum's history, under a sun that keeps the beat.
+    NightDrive,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -350,6 +353,7 @@ impl VisualKind {
         VisualKind::ParticleField,
         VisualKind::RaymarchedSolid,
         VisualKind::Kaleidoscope,
+        VisualKind::NightDrive,
         VisualKind::MilkDrop,
     ];
 
@@ -365,6 +369,7 @@ impl VisualKind {
             VisualKind::ParticleField => "particle-field",
             VisualKind::RaymarchedSolid => "raymarched-solid",
             VisualKind::Kaleidoscope => "kaleidoscope",
+            VisualKind::NightDrive => "night-drive",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -378,6 +383,7 @@ impl VisualKind {
             VisualKind::ParticleField => "Particle field",
             VisualKind::RaymarchedSolid => "Raymarched solid",
             VisualKind::Kaleidoscope => "Kaleidoscope",
+            VisualKind::NightDrive => "Night drive",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -404,6 +410,9 @@ impl VisualKind {
             }
             VisualKind::Kaleidoscope => {
                 "An endless folded lattice, flown through: bass spreads it, mids turn it, treble lights its veins."
+            }
+            VisualKind::NightDrive => {
+                "A road at night through mountains made of the spectrum, under a sun that keeps the beat."
             }
             // Says what it needs, because no preset ships with the app
             // (decision 57) -- so this entry is empty until someone points it
@@ -447,6 +456,7 @@ impl VisualKind {
             VisualKind::Kaleidoscope => {
                 Box::new(crate::visuals::Kaleidoscope::new(gpu, width, height))
             }
+            VisualKind::NightDrive => Box::new(crate::visuals::NightDrive::new(gpu, width, height)),
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))
             }
