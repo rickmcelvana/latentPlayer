@@ -247,6 +247,17 @@ impl Renderer {
         report
     }
 
+    /// Destroys the GPU device now. Nothing may be drawn afterwards.
+    ///
+    /// Dropping a renderer is not enough on the web: wgpu's WebGPU backend
+    /// leaves the `GPUDevice` to the garbage collector, and a page that makes
+    /// renderers faster than it collects them runs out of devices -- the web
+    /// smoke did exactly that at eight visuals (Dawn's `E_OUTOFMEMORY`), its
+    /// second time after M6. Natively the device is released on drop anyway.
+    pub fn destroy(&self) {
+        self.device.destroy();
+    }
+
     /// Reconfigures the surface for a new window/canvas size. Callers must
     /// drive this from whatever tells them the size changed -- the renderer
     /// holds no window handle and cannot ask.

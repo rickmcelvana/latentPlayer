@@ -545,7 +545,7 @@ async function checkTheSpectrogramWaterfall(): Promise<void> {
     const bars = await barsRenderer();
     bars.renderer.draw_frame(samples, 2, RATE, FRAME_SECONDS, spectrum.levels, spectrum.centres);
     onBars.push(loudPeakColumn(bars.surface) ?? -1);
-    // The waterfall's newest measurement, at its near edge: one row of history
+    // The waterfall's newest measurement, at its only edge: one row of history
     // draws the profile of that row and nothing else.
     const fall = await waterfallRenderer();
     fall.renderer.draw_frame(
@@ -581,8 +581,8 @@ async function checkTheSpectrogramWaterfall(): Promise<void> {
       : `${aged.count} loud pixels a second after the tone stopped`,
   );
   check(
-    "and has travelled away from the viewer",
-    aged !== null && freshRidge !== null && aged.centreRow < freshRidge.centreRow,
+    "and has travelled towards the viewer",
+    aged !== null && freshRidge !== null && aged.centreRow > freshRidge.centreRow,
     `centre at row ${aged?.centreRow.toFixed(0)}, having been at row ${freshRidge?.centreRow.toFixed(0)}`,
   );
 
@@ -1402,7 +1402,10 @@ function readsMusical(id: string): boolean {
   // The tunnel joined the two new visuals in M6: decision 48 gives its camera
   // the beat, which M4 deferred to this milestone rather than guessing at.
   return (
-    id === "particle-field" || id === "raymarched-solid" || id === "oscilloscope-tunnel"
+    id === "particle-field" ||
+    id === "raymarched-solid" ||
+    id === "oscilloscope-tunnel" ||
+    id === "kaleidoscope"
   );
 }
 
@@ -2113,6 +2116,12 @@ async function checkTheHostContract(entry: VisualInfo): Promise<void> {
     measure(surface).lit > 100,
     `${measure(surface).lit} lit pixels at 2:1`,
   );
+
+  // Both devices go back now, not when the collector runs: wgpu leaves a web
+  // `GPUDevice` to garbage collection, and at eight visuals this loop made
+  // them faster than they were collected (Dawn's `E_OUTOFMEMORY` again).
+  switched.destroy();
+  renderer.destroy();
 }
 
 /// What only the vectorscope claims -- all of it carried over from M6, where

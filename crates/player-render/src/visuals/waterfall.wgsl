@@ -1,6 +1,6 @@
 // Spectrogram waterfall (Phase 3 M3). The metering spectrum's last few seconds
-// as a terrain: frequency across, level up, time into the screen with the
-// newest row at the front. `shared.wgsl` is prepended by
+// as a terrain: frequency across, level up, time coming out of the screen --
+// the newest row at the far edge, the past flowing towards the viewer. `shared.wgsl` is prepended by
 // `attachments::shader_source`.
 //
 // The history is a ring of rows in a texture (decision 16) and this shader
@@ -16,10 +16,11 @@ struct Scene {
     // [srgb_target, bands, rows, head]. `bands` is the frame's to say and
     // `head` is which texture row holds the newest measurement.
     grid: vec4<f32>,
-    // [range_db, gain_db, 0, 0] -- the display window and the display gain,
+    // [range_db, gain_db, filled, 0] -- the display window and the display gain,
     // applied here rather than on the way in (decision 18) so that changing
     // either re-maps the *whole* terrain instead of leaving a seam at the row
-    // where the setting changed.
+    // where the setting changed. `filled` is how many rows exist, which is
+    // where the near edge's skirt stands.
     scale: vec4<f32>,
 };
 
@@ -64,7 +65,7 @@ fn world_at(band: f32, age: f32, height: f32) -> vec3<f32> {
     return vec3<f32>(
         ((band + 0.5) / bands - 0.5) * scene.dims.x,
         height * scene.dims.y - scene.dims.y * 0.5,
-        (0.5 - age / rows) * scene.dims.z,
+        (age / rows - 0.5) * scene.dims.z,
     );
 }
 
@@ -94,7 +95,8 @@ fn vs_terrain(@builtin(vertex_index) vertex_index: u32) -> SurfaceOut {
     let dx = scene.dims.x / max(scene.grid.y, 1.0);
     let dz = scene.dims.z / max(scene.grid.z - 1.0, 1.0);
     let slope_x = (height_at(band + 1, age) - height_at(band - 1, age)) * 0.5 * scene.dims.y;
-    let slope_z = (height_at(band, age - 1) - height_at(band, age + 1)) * 0.5 * scene.dims.y;
+    // +z is towards the viewer, which is towards the past.
+    let slope_z = (height_at(band, age + 1) - height_at(band, age - 1)) * 0.5 * scene.dims.y;
     let along_x = vec3<f32>(dx, slope_x, 0.0);
     let along_z = vec3<f32>(0.0, slope_z, dz);
 
@@ -106,25 +108,28 @@ fn vs_terrain(@builtin(vertex_index) vertex_index: u32) -> SurfaceOut {
     return out;
 }
 
-/// The near edge, dropped to the floor: the cross-section of the newest row.
+/// The near edge, dropped to the floor: the cross-section of the *oldest* row
+/// still kept, since the past is what is nearest the viewer.
 ///
 /// Not decoration. Without it the terrain is a sheet with a paper edge at the
 /// front, and -- the reason it earns its own pipeline -- the very first
 /// measurement of a session draws a whole profile rather than nothing, because
-/// a surface needs two rows before it has a triangle.
+/// a surface needs two rows before it has a triangle. `scale.z` is how many
+/// rows exist, so a young history's front edge is where it has reached.
 @vertex
 fn vs_skirt(@builtin(vertex_index) vertex_index: u32) -> SurfaceOut {
     let band = i32(vertex_index / 2u);
     let top = (vertex_index % 2u) == 0u;
-    let height = height_at(band, 0);
+    let age = max(i32(scene.scale.z) - 1, 0);
+    let height = height_at(band, age);
 
     var out: SurfaceOut;
     out.clip_position = scene.view_proj
-        * vec4<f32>(world_at(f32(band), 0.0, select(0.0, height, top)), 1.0);
+        * vec4<f32>(world_at(f32(band), f32(age), select(0.0, height, top)), 1.0);
     out.height = height;
     // A flat face towards the viewer, lit as one.
     out.shade = 0.42 + 0.58 * max(dot(vec3<f32>(0.0, 0.0, 1.0), normalize(LIGHT)), 0.0);
-    out.age = 0.0;
+    out.age = f32(age) / max(scene.grid.z - 1.0, 1.0);
     return out;
 }
 
@@ -136,9 +141,10 @@ fn fs_surface(in: SurfaceOut) -> @location(0) vec4<f32> {
     let quiet = vec3<f32>(0.55, 0.30, 0.95);
     let loud = vec3<f32>(0.15, 0.95, 0.55);
     let colour = mix(quiet, loud, clamp(in.height, 0.0, 1.0));
-    // Older is dimmer, the vectorscope's own depth cue: perspective alone is a
-    // weak sense of distance on a surface with no texture.
-    let distance = 1.0 - 0.55 * clamp(in.age, 0.0, 1.0);
+    // Older is dimmer, the vectorscope's own depth cue -- gentler than it was
+    // when the past ran away from the viewer, because the past is now the
+    // nearest and largest part of the picture and should not read as a shadow.
+    let distance = 1.0 - 0.35 * clamp(in.age, 0.0, 1.0);
     return vec4<f32>(to_target(colour * in.shade * distance, scene.grid.x), 1.0);
 }
 

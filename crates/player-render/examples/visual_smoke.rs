@@ -582,7 +582,7 @@ fn check_the_spectrogram_waterfall() {
             .draw_to_pixels(&full_frame(&samples, &spectrum))
             .expect("the bars, one tone of the ladder");
         on_bars.push(loud_peak_column(&bars_pixels, BARS_WIDTH, BARS_HEIGHT).expect("a bar"));
-        // The waterfall's newest measurement, at its near edge: one row of
+        // The waterfall's newest measurement, at its only edge: one row of
         // history draws the profile of that row and nothing else.
         let fall_pixels = waterfall_renderer()
             .draw_to_pixels(&timed_frame(&spectrum, FRAME_SECONDS))
@@ -603,7 +603,7 @@ fn check_the_spectrogram_waterfall() {
 
     // The claim no visual in this project could make before M3: what was played
     // is still on screen after it stops. A second of tone, then a second of
-    // silence -- the ridge has to survive it, and to have moved away.
+    // silence -- the ridge has to survive it, and to have rolled forward.
     let silence = Spectrum::flat(-120.0);
     let mut recording = waterfall_renderer();
     let fresh = play(&mut recording, &low_spectrum, 1.0);
@@ -620,8 +620,8 @@ fn check_the_spectrogram_waterfall() {
     );
     let aged = aged.expect("a ridge a second later");
     check(
-        "and has travelled away from the viewer",
-        aged.centre_row < fresh_ridge.centre_row,
+        "and has travelled towards the viewer",
+        aged.centre_row > fresh_ridge.centre_row,
         format!(
             "centre at row {:.0}, having been at row {:.0}",
             aged.centre_row, fresh_ridge.centre_row
@@ -1112,7 +1112,8 @@ fn reads_musical(kind: VisualKind) -> bool {
         // which M4 deferred to this milestone rather than guessing at.
         VisualKind::OscilloscopeTunnel
         | VisualKind::ParticleField
-        | VisualKind::RaymarchedSolid => true,
+        | VisualKind::RaymarchedSolid
+        | VisualKind::Kaleidoscope => true,
         // MilkDrop presets are written against `bass`/`mid`/`treb`, which this
         // build summarises from the frame's own spectrum -- so the tempo and
         // onset figures reach nothing, and the host contract checks that they

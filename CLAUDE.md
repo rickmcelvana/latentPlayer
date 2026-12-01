@@ -936,6 +936,25 @@ rule), surviving rescans. Local library only. `/smart.html` 26/26.
 default), a tag editor on every local row. It also fixed WAV tags, which symphonia 0.6.1
 silently drops -- `tags.rs` now reads them through lofty. `/tags.html` 13/13.
 
+**Visual refresh (2026-12-01).** The waterfall is turned round at the user's
+request: newest row at the far edge, the past rolling towards the viewer, low
+frequencies still on the left. A new gallery entry, **Kaleidoscope**
+(`visuals/kaleidoscope.rs`/`.wgsl`), is the first abstract visual: a raymarched
+lattice of folded crystals flown through -- bass spreads the folds, mids turn
+them, treble lights contour veins, onsets flare the glow, a believed beat
+breathes the light, loudness sets the speed (under the tunnel's confirmed 3.6
+units/s), centroid sets the hue. Same rules as every visual: no DSP, nothing
+measured draws nothing, clocks in seconds, idempotent onset. Native
+`visual_smoke` 131/131, `/visualizer.html` 143/143. `cargo run --release -p
+player-render --example visual_look -- <visual-id> <out-dir> [seconds] [w] [h]
+[frames]` renders a visual headlessly against a synthetic 120 BPM track and
+writes PNGs (`LOOK_TIME=1` times it) -- how both changes were looked at before
+any person saw them. The web harness hit the GPU device budget again at eight
+visuals; `Renderer::destroy`/`WasmRenderer.destroy()` now release a device
+explicitly, since wgpu's web backend leaves it to the garbage collector.
+**Not yet live-looked** -- comfort, speed and colour on real music are a
+person's call.
+
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a
 self-hosted server's CA in the OS store does nothing -- so the obvious advice

@@ -665,6 +665,13 @@ impl WasmRenderer {
         Ok(())
     }
 
+    /// Releases the GPU device now rather than whenever the garbage collector
+    /// gets to it (`Renderer::destroy`). For a page that makes many renderers;
+    /// the app makes one.
+    pub fn destroy(&self) {
+        self.inner.destroy();
+    }
+
     /// The id of the visual currently being drawn.
     #[wasm_bindgen(js_name = currentVisual)]
     pub fn current_visual(&self) -> String {

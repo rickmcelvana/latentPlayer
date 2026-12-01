@@ -2,7 +2,10 @@
 //!
 //! The same array the bars draw, kept: the metering spectrum's last
 //! [`HISTORY_SECONDS`] seconds as a terrain, frequency across, level up, time
-//! running away from the viewer. Nothing here measures anything either -- the
+//! flowing towards the viewer: the newest row appears at the far edge and the
+//! past rolls forward, so a ridge is seen face-on as it arrives rather than
+//! from behind as it leaves (turned round 2026-12-01 at the user's request --
+//! the steep faces of new material now face the camera). Nothing here measures anything either -- the
 //! levels arrive in the frame already measured, off the audio thread -- and
 //! what this file decides is only how to look at them, and for how long.
 //!
@@ -100,7 +103,7 @@ struct SceneUniform {
     dims: [f32; 4],
     /// `[srgb_target, bands, rows, head]`.
     grid: [f32; 4],
-    /// `[range_db, gain_db, 0, 0]`.
+    /// `[range_db, gain_db, filled, 0]`.
     scale: [f32; 4],
 }
 
@@ -154,7 +157,7 @@ impl SpectrogramWaterfall {
 
         let scene_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("waterfall-scene"),
-            contents: bytemuck::bytes_of(&scene_uniform(width, height, srgb, 0, 0, 1.0)),
+            contents: bytemuck::bytes_of(&scene_uniform(width, height, srgb, 0, 0, 0, 1.0)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
@@ -490,6 +493,7 @@ impl Visual for SpectrogramWaterfall {
                     self.srgb,
                     self.bands,
                     self.history.head(),
+                    self.history.filled(),
                     frame.gain,
                 )),
             );
@@ -532,8 +536,9 @@ impl Visual for SpectrogramWaterfall {
                     pass.set_vertex_buffer(0, self.rail_buffer.slice(..));
                     pass.draw(0..self.rails.len() as u32, 0..1);
                 }
-                // The near edge, which is also what a single measurement draws:
-                // a surface needs two rows before it has a triangle.
+                // The near edge -- the oldest row kept -- which is also what a
+                // single measurement draws: a surface needs two rows before it
+                // has a triangle.
                 pass.set_pipeline(&self.skirt_pipeline);
                 pass.draw(0..(self.bands * 2) as u32, 0..1);
 
@@ -587,6 +592,7 @@ fn scene_uniform(
     srgb: f32,
     bands: usize,
     head: usize,
+    filled: usize,
     gain: f32,
 ) -> SceneUniform {
     let aspect = width.max(1) as f32 / height.max(1) as f32;
@@ -598,7 +604,7 @@ fn scene_uniform(
         // are applied to every row at once -- rather than to the history, where
         // they would be applied to whichever rows happened to be written while
         // the setting was in force.
-        scale: [RANGE_DB, gain_db(gain), 0.0, 0.0],
+        scale: [RANGE_DB, gain_db(gain), filled as f32, 0.0],
     }
 }
 
@@ -718,15 +724,15 @@ mod tests {
     }
 
     #[test]
-    fn time_runs_away_from_the_viewer() {
-        // The newest row is at the front. Getting this backwards would draw the
-        // future arriving from the horizon, which reads as plausible right up
-        // until a transient is watched.
+    fn time_flows_towards_the_viewer() {
+        // The newest row is at the far edge and the past is nearest -- the
+        // orientation the user chose on 2026-12-01. `world_at` in the shader
+        // puts age 0 at -depth/2; this pins which end of the box that is.
         let view = camera::look_at(EYE, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-        let newest = view.project([0.0, 0.0, DEPTH * 0.5]);
-        let oldest = view.project([0.0, 0.0, -DEPTH * 0.5]);
+        let newest = view.project([0.0, 0.0, -DEPTH * 0.5]);
+        let oldest = view.project([0.0, 0.0, DEPTH * 0.5]);
         assert!(
-            -newest[2] < -oldest[2],
+            -newest[2] > -oldest[2],
             "the newest row is {} from the camera and the oldest {}",
             -newest[2],
             -oldest[2]
@@ -764,8 +770,8 @@ mod tests {
         // Decision 18: gain reaches the shader, not the texture. The check that
         // the whole terrain moves together when the setting changes -- there is
         // one number for every row, so there is nowhere for a seam to be.
-        let unity = scene_uniform(640, 360, 0.0, 64, 3, 1.0);
-        let doubled = scene_uniform(640, 360, 0.0, 64, 3, 2.0);
+        let unity = scene_uniform(640, 360, 0.0, 64, 3, 4, 1.0);
+        let doubled = scene_uniform(640, 360, 0.0, 64, 3, 4, 2.0);
         assert_eq!(unity.scale[0], RANGE_DB);
         assert_eq!(unity.scale[1], 0.0);
         assert!((doubled.scale[1] - 6.0206).abs() < 1e-3);

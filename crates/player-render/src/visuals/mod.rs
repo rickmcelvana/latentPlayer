@@ -9,6 +9,7 @@
 
 mod bars;
 mod history;
+mod kaleidoscope;
 mod milkdrop;
 mod palette;
 mod particles;
@@ -19,6 +20,7 @@ mod vectorscope;
 mod waterfall;
 
 pub use bars::SpectrumBars;
+pub use kaleidoscope::Kaleidoscope;
 pub use milkdrop::MilkDropVisual;
 pub use particles::ParticleField;
 pub use solid::RaymarchedSolid;

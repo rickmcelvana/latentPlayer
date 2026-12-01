@@ -331,6 +331,9 @@ pub enum VisualKind {
     /// analyser's own bands as the shape of a raymarched surface -- the
     /// spectrum read around a silhouette rather than along an axis.
     RaymarchedSolid,
+    /// The gallery's first abstract visual (2026-12-01): an endless folded
+    /// lattice flown through, moved by the bands, the onsets and the beat.
+    Kaleidoscope,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -346,6 +349,7 @@ impl VisualKind {
         VisualKind::OscilloscopeTunnel,
         VisualKind::ParticleField,
         VisualKind::RaymarchedSolid,
+        VisualKind::Kaleidoscope,
         VisualKind::MilkDrop,
     ];
 
@@ -360,6 +364,7 @@ impl VisualKind {
             VisualKind::OscilloscopeTunnel => "oscilloscope-tunnel",
             VisualKind::ParticleField => "particle-field",
             VisualKind::RaymarchedSolid => "raymarched-solid",
+            VisualKind::Kaleidoscope => "kaleidoscope",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -372,6 +377,7 @@ impl VisualKind {
             VisualKind::OscilloscopeTunnel => "Oscilloscope tunnel",
             VisualKind::ParticleField => "Particle field",
             VisualKind::RaymarchedSolid => "Raymarched solid",
+            VisualKind::Kaleidoscope => "Kaleidoscope",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -385,7 +391,7 @@ impl VisualKind {
                 "The analyser's own bands as 3D bars, with peaks that fall and the octaves marked."
             }
             VisualKind::SpectrogramWaterfall => {
-                "The last six seconds of the spectrum as a terrain, newest at the front."
+                "The last six seconds of the spectrum as a terrain, newest at the back, rolling towards you."
             }
             VisualKind::OscilloscopeTunnel => {
                 "The waveform wrapped into rings and flown through, newest furthest ahead."
@@ -395,6 +401,9 @@ impl VisualKind {
             }
             VisualKind::RaymarchedSolid => {
                 "The spectrum as a surface: bass at the foot, treble at the crown, breathing on the beat."
+            }
+            VisualKind::Kaleidoscope => {
+                "An endless folded lattice, flown through: bass spreads it, mids turn it, treble lights its veins."
             }
             // Says what it needs, because no preset ships with the app
             // (decision 57) -- so this entry is empty until someone points it
@@ -434,6 +443,9 @@ impl VisualKind {
             }
             VisualKind::RaymarchedSolid => {
                 Box::new(crate::visuals::RaymarchedSolid::new(gpu, width, height))
+            }
+            VisualKind::Kaleidoscope => {
+                Box::new(crate::visuals::Kaleidoscope::new(gpu, width, height))
             }
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))
