@@ -1777,6 +1777,49 @@ fn border_touches(pixels: &[u8], width: u32, height: u32) -> usize {
 }
 
 /// What only the raymarched solid claims (Phase 3 M6).
+/// How much the brightness varies across a frame: the standard deviation of
+/// luma, in bytes. A picture with structure in it is tens; one flat colour is
+/// nearly zero, however bright.
+fn luma_spread(pixels: &[u8]) -> f32 {
+    let luma: Vec<f32> = pixels
+        .chunks(4)
+        .map(|p| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32)
+        .collect();
+    let mean = luma.iter().sum::<f32>() / luma.len() as f32;
+    (luma.iter().map(|l| (l - mean).powi(2)).sum::<f32>() / luma.len() as f32).sqrt()
+}
+
+/// What only the kaleidoscope claims.
+fn check_the_kaleidoscope() {
+    println!("\n{} -- its own claims:", VisualKind::Kaleidoscope.name());
+    // Reported live 2026-12-02: about fifteen seconds in, the fold angles had
+    // drifted out of the range where the fold makes a structure, and the frame
+    // went to one flat colour for good. So: three minutes of music in
+    // half-second frames, and the picture's brightness spread read every
+    // fifteen seconds -- the smallest of them has to still be a picture.
+    let spectrum = Spectrum::of(&tone(220.0, 0.6), 2);
+    let mut renderer =
+        pollster::block_on(OffscreenRenderer::new(320, 180, VisualKind::Kaleidoscope))
+            .expect("offscreen renderer for the kaleidoscope");
+    let (mut worst, mut worst_at) = (f32::MAX, 0.0f32);
+    for step in 1..=360 {
+        let frame = timed_frame(&spectrum, 0.5);
+        if step % 30 == 0 {
+            let spread = luma_spread(&renderer.draw_to_pixels(&frame).expect("a frame"));
+            if spread < worst {
+                (worst, worst_at) = (spread, step as f32 * 0.5);
+            }
+        } else {
+            renderer.draw(&frame);
+        }
+    }
+    check(
+        "a long listen never folds the lattice into a flat frame",
+        worst > 8.0,
+        format!("least brightness spread {worst:.1} at {worst_at:.0}s over three minutes"),
+    );
+}
+
 fn check_the_raymarched_solid() {
     println!(
         "\n{} -- its own claims:",
@@ -2796,6 +2839,7 @@ fn main() {
     check_the_oscilloscope_tunnel();
     check_the_particle_field();
     check_the_raymarched_solid();
+    check_the_kaleidoscope();
     check_milkdrop();
     check_display_gain();
 

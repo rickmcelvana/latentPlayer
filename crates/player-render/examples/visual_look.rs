@@ -137,9 +137,16 @@ fn main() {
     let centres = centres();
     let dt = 1.0 / FPS;
     let total = (seconds * FPS) as usize;
-    // Shots spread over the second half, where history-keeping visuals are full.
+    // Shots spread over the second half, where history-keeping visuals are
+    // full -- or over the whole run with `LOOK_ALL=1`, for a visual whose
+    // trouble is something that happens over time.
+    let from = if std::env::var("LOOK_ALL").is_ok() {
+        0
+    } else {
+        total / 2
+    };
     let shot_frames: Vec<usize> = (0..shots)
-        .map(|i| total / 2 + (total / 2 - 1) * i / shots.max(2).saturating_sub(1).max(1))
+        .map(|i| from + (total - from - 1) * i / shots.max(2).saturating_sub(1).max(1))
         .map(|f| f.min(total - 1))
         .collect();
     let mut last_beat = -1;
@@ -154,7 +161,19 @@ fn main() {
             let path = out.join(format!("{id}-{f:05}.png"));
             image::save_buffer(&path, &pixels, width, height, image::ColorType::Rgba8)
                 .expect("write png");
-            println!("{}", path.display());
+            // Mean and spread of brightness, so a picture that has collapsed
+            // into one flat colour shows up as a number, not only by eye.
+            let luma: Vec<f32> = pixels
+                .chunks(4)
+                .map(|p| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32)
+                .collect();
+            let mean = luma.iter().sum::<f32>() / luma.len() as f32;
+            let spread =
+                (luma.iter().map(|l| (l - mean).powi(2)).sum::<f32>() / luma.len() as f32).sqrt();
+            println!(
+                "{}  t={t:.1}s  mean {mean:.1}  spread {spread:.1}",
+                path.display()
+            );
         } else {
             renderer.draw(&frame);
         }

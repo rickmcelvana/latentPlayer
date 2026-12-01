@@ -22,9 +22,10 @@
 //!
 //! - **Bass spreads the lattice.** The folds' offset grows with it, so a kick
 //!   pushes every crystal outwards at once.
-//! - **The mids turn the folds.** The two fold angles drift slowly on their own
-//!   and lean further with the mids, which is what makes the structure morph
-//!   rather than merely pulse.
+//! - **The mids turn the folds.** The two fold angles swing slowly on their
+//!   own and lean further with the mids, which is what makes the structure
+//!   morph rather than merely pulse -- always inside the range where the fold
+//!   makes a structure at all (see [`SAFE_ANGLES`]).
 //! - **The treble lights the veins** along the crystal's edges.
 //! - **Onsets flare the glow** the lattice gives off, and **the beat** -- only a
 //!   believed one, scaled by its confidence (decision 45) -- breathes the light
@@ -85,9 +86,46 @@ const OFFSET_REST: f32 = 0.95;
 const OFFSET_BASS: f32 = 0.22;
 const THICKNESS_REST: f32 = 0.16;
 const THICKNESS_BASS: f32 = 0.08;
-const ANGLE_DRIFT: [f32; 2] = [0.031, -0.023];
-const ANGLE_MID: [f32; 2] = [0.32, 0.21];
-const ANGLE_REST: [f32; 2] = [0.18, 0.42];
+
+/// The two fold angles, in radians: each swings slowly about a centre and the
+/// mids lean it further, and **nothing lets either leave [`SAFE_ANGLES`]**.
+///
+/// They used to drift linearly forever, which was a bug reported live
+/// (2026-12-02): about fifteen seconds in, the first angle passed 0.6 and the
+/// folds stopped making a bounded crystal and filled space, so every ray saw
+/// the same glow and the frame went to one flat colour that only flashed.
+/// Swings are periodic and bounded, so the structure keeps morphing without
+/// ever wandering out of the shapes the fold can make.
+const ANGLE_CENTRE: [f32; 2] = [0.15, 0.10];
+const ANGLE_SWING: [f32; 2] = [0.28, 0.25];
+const ANGLE_RATE: [f32; 2] = [0.05, 0.037];
+const ANGLE_PHASE: [f32; 2] = [0.0, 1.0];
+const ANGLE_MID: [f32; 2] = [0.15, 0.12];
+
+/// Where the fold makes a structure at all, `[low, high]` per angle. Measured
+/// rather than derived (2026-12-02): a sweep of both angles at 320x180
+/// measuring the picture's brightness spread, which is 40-60 inside this box
+/// and falls to nearly zero -- a flat frame -- outside it, steeply past 0.6 on
+/// the first angle and 0.5 on the second.
+const SAFE_ANGLES: [[f32; 2]; 2] = [[-0.3, 0.6], [-0.3, 0.5]];
+
+/// The fold angles as designed: the swing plus the mids' lean.
+fn swung_angles(seconds: f32, mid: f32) -> [f32; 2] {
+    std::array::from_fn(|i| {
+        ANGLE_CENTRE[i]
+            + ANGLE_SWING[i] * (seconds * ANGLE_RATE[i] + ANGLE_PHASE[i]).sin()
+            + ANGLE_MID[i] * mid.clamp(0.0, 1.0)
+    })
+}
+
+/// The fold angles the shader is given: the design, clamped to
+/// [`SAFE_ANGLES`] as a backstop. The design never reaches the clamp (a unit
+/// test holds it to that, so the clamp never flattens the motion); the clamp
+/// is there so a later retune cannot bring the flat frame back.
+fn fold_angles(seconds: f32, mid: f32) -> [f32; 2] {
+    let swung = swung_angles(seconds, mid);
+    std::array::from_fn(|i| swung[i].clamp(SAFE_ANGLES[i][0], SAFE_ANGLES[i][1]))
+}
 
 /// How much the camera rolls, slowly on its own and with a believed beat.
 const ROLL_DRIFT: f32 = 0.05;
@@ -465,6 +503,7 @@ impl Kaleidoscope {
         // rather than letting the sides shrink to a slit.
         let tan_half = TAN_HALF_FOV / aspect.min(1.0);
         let b = self.bands;
+        let angles = fold_angles(self.seconds, b.mid);
         SceneUniform {
             eye: [eye[0], eye[1], eye[2], 0.0],
             forward: [forward[0], forward[1], forward[2], 0.0],
@@ -473,8 +512,8 @@ impl Kaleidoscope {
             view: [tan_half, aspect, self.srgb, self.seconds],
             path: [PATH_X_AMP, PATH_X_RATE, PATH_Y_AMP, PATH_Y_RATE],
             fold: [
-                ANGLE_REST[0] + ANGLE_DRIFT[0] * self.seconds + ANGLE_MID[0] * b.mid,
-                ANGLE_REST[1] + ANGLE_DRIFT[1] * self.seconds + ANGLE_MID[1] * b.mid,
+                angles[0],
+                angles[1],
                 OFFSET_REST + OFFSET_BASS * b.bass,
                 THICKNESS_REST + THICKNESS_BASS * b.bass,
             ],
@@ -707,6 +746,26 @@ mod tests {
         beat.beat_confidence = 0.0;
         assert_eq!(beat_swell(&beat), 0.0);
         assert_eq!(beat_swell(&Musical::default()), 0.0);
+    }
+
+    #[test]
+    fn the_fold_angles_never_leave_the_shapes_the_fold_can_make() {
+        // The bug this replaces: angles that drifted without limit and, fifteen
+        // seconds in, folded the lattice into a flat frame. Every moment of a
+        // long listen, at no mids and at full mids, stays inside the box the
+        // sweep measured.
+        for step in 0..200_000 {
+            let seconds = step as f32 * 0.05;
+            for mid in [0.0, 0.5, 1.0] {
+                let angles = swung_angles(seconds, mid);
+                for (angle, [low, high]) in angles.iter().zip(SAFE_ANGLES) {
+                    assert!(
+                        (low..=high).contains(angle),
+                        "{angle} outside {low}..{high} at {seconds}s, mids {mid}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

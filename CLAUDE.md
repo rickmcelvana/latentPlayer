@@ -968,7 +968,19 @@ loudness). About 0.1ms over the vectorscope at 1080p. Native `visual_smoke`
 cannot:** Tint rejects `fwidth` (any derivative) under non-uniform control flow
 and invalidates the whole shader, while naga accepts it -- so a visual using
 derivatives must take them at the top of the fragment shader and branch with
-`select`; only the web smoke catches the mistake. Not yet live-looked.
+`select`; only the web smoke catches the mistake. **User-confirmed live
+(2026-12-02): "Night drive looks great! Kaleidoscope looks awesome too."**
+
+That look found a Kaleidoscope bug: about 20 seconds in it went to one flat
+colour that only flashed. Its fold angles drifted linearly forever and left the
+range where the fold makes a structure (measured by sweeping both angles:
+roughly -0.3..0.6 and -0.3..0.5); past it the folds fill space and every ray
+sees the same glow. The angles now swing slowly inside that box, with a clamp
+as a backstop, and both smokes play three minutes and assert the frame's
+brightness spread never collapses (27.6 at worst on both shells; 0.0 on the old
+code). `visual_look` prints each shot's brightness mean and spread, and
+`LOOK_ALL=1` spreads shots over the whole run -- that is how it was found
+headlessly. Native 138/138, web 151/151.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

@@ -1241,6 +1241,52 @@ function borderTouches(target: HTMLCanvasElement): number {
 /// One renderer again, reset between claims and resized where a claim is about
 /// the window's shape: this page's GPU device budget is the particle field's
 /// story and applies here twice over.
+/// How much the brightness varies across a frame: the standard deviation of
+/// luma, in bytes. Tens for a picture with structure; nearly zero for one flat
+/// colour, however bright. The native half has the same function.
+function lumaSpread(px: Uint8ClampedArray): number {
+  let sum = 0;
+  let squares = 0;
+  const count = px.length / 4;
+  for (let i = 0; i < px.length; i += 4) {
+    const l = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+    sum += l;
+    squares += l * l;
+  }
+  const mean = sum / count;
+  return Math.sqrt(Math.max(squares / count - mean * mean, 0));
+}
+
+/// What only the kaleidoscope claims -- the native half's claim, on one device.
+async function checkTheKaleidoscope(): Promise<void> {
+  log("\nKaleidoscope -- its own claims:");
+  // Reported live 2026-12-02: about fifteen seconds in, the fold angles had
+  // drifted out of the range where the fold makes a structure, and the frame
+  // went to one flat colour for good. Three minutes in half-second frames,
+  // read every fifteen seconds.
+  const spectrum = spectrumOf(tone(220, 0.6), 2);
+  const surface = extraCanvas(320, 180);
+  const renderer = await WasmRenderer.create(surface, surface.width, surface.height, "kaleidoscope");
+  let worst = Number.MAX_VALUE;
+  let worstAt = 0;
+  for (let step = 1; step <= 360; step++) {
+    renderer.draw_frame(new Float32Array(0), 2, RATE, 0.5, spectrum.levels, spectrum.centres);
+    if (step % 30 === 0) {
+      const spread = lumaSpread(pixels(surface));
+      if (spread < worst) {
+        worst = spread;
+        worstAt = step * 0.5;
+      }
+    }
+  }
+  renderer.destroy();
+  check(
+    "a long listen never folds the lattice into a flat frame",
+    worst > 8,
+    `least brightness spread ${worst.toFixed(1)} at ${worstAt.toFixed(0)}s over three minutes`,
+  );
+}
+
 async function checkTheRaymarchedSolid(): Promise<void> {
   log("\nRaymarched solid -- its own claims:");
   const signal = tone(220, 0.6);
@@ -2392,6 +2438,7 @@ async function run(): Promise<void> {
   await checkTheOscilloscopeTunnel();
   await checkTheParticleField();
   await checkTheRaymarchedSolid();
+  await checkTheKaleidoscope();
   await checkMilkdrop();
   await checkDisplayGain();
 
