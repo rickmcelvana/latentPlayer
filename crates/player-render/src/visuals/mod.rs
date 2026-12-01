@@ -7,9 +7,11 @@
 //! seam (see `crate::visual`), and the reason a new visual is a file here plus
 //! one line of registry rather than a change to either shell.
 
+mod aurora;
 mod bars;
 mod history;
 mod kaleidoscope;
+mod march;
 mod milkdrop;
 mod moonlit_ocean;
 mod night_drive;
@@ -21,6 +23,7 @@ mod tunnel;
 mod vectorscope;
 mod waterfall;
 
+pub use aurora::Aurora;
 pub use bars::SpectrumBars;
 pub use kaleidoscope::Kaleidoscope;
 pub use milkdrop::MilkDropVisual;

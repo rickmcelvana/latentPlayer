@@ -341,6 +341,9 @@ pub enum VisualKind {
     /// are the spectrum, swell to chop, under a moon whose path is their
     /// reflection.
     MoonlitOcean,
+    /// The gallery's third scene (2026-12-03): northern lights over a frozen
+    /// lake, the curtains the spectrum laid across the sky.
+    Aurora,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -359,6 +362,7 @@ impl VisualKind {
         VisualKind::Kaleidoscope,
         VisualKind::NightDrive,
         VisualKind::MoonlitOcean,
+        VisualKind::Aurora,
         VisualKind::MilkDrop,
     ];
 
@@ -376,6 +380,7 @@ impl VisualKind {
             VisualKind::Kaleidoscope => "kaleidoscope",
             VisualKind::NightDrive => "night-drive",
             VisualKind::MoonlitOcean => "moonlit-ocean",
+            VisualKind::Aurora => "aurora",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -391,6 +396,7 @@ impl VisualKind {
             VisualKind::Kaleidoscope => "Kaleidoscope",
             VisualKind::NightDrive => "Night drive",
             VisualKind::MoonlitOcean => "Moonlit ocean",
+            VisualKind::Aurora => "Aurora",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -423,6 +429,9 @@ impl VisualKind {
             }
             VisualKind::MoonlitOcean => {
                 "Open sea under a low moon: bass is the swell, treble the ripples, onsets throw foam."
+            }
+            VisualKind::Aurora => {
+                "Northern lights over a frozen lake: the curtains are the spectrum, bass left, treble right."
             }
             // Says what it needs, because no preset ships with the app
             // (decision 57) -- so this entry is empty until someone points it
@@ -470,6 +479,7 @@ impl VisualKind {
             VisualKind::MoonlitOcean => {
                 Box::new(crate::visuals::MoonlitOcean::new(gpu, width, height))
             }
+            VisualKind::Aurora => Box::new(crate::visuals::Aurora::new(gpu, width, height)),
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))
             }

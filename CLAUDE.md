@@ -998,7 +998,28 @@ noise shows its grid as blocks** (gradient noise with rotated octaves does
 not), and **`fract(sin(x) * 43758)` hashes break on the GPU** at large
 arguments -- correlated cells drew straight-edged facets in the clouds; the
 sine-free hash in `moonlit_ocean.wgsl` does not. `visual_look` gained
-`LOOK_CROP=x,y,w,h` for zooming into a detail. Not yet live-looked.
+`LOOK_CROP=x,y,w,h` for zooming into a detail. **User-confirmed live
+(2026-12-03), with Kaleidoscope after its fix: both ran through several
+tracks with no issues -- "Kaleidoscope is amazing ... Same for Moonlit Ocean."**
+
+**Aurora (2026-12-03)** is the third scene (`visuals/aurora.rs`/`.wgsl`):
+northern lights over a frozen lake, the curtains the spectrum laid across the
+sky (bass left, treble right), each stretch hanging as tall and burning as
+bright as its band. Raymarched as three thin folded sheets through 48 layers
+(24 for the ice's reflection), stopping at the tallest curtain the spectrum
+allows; slow followers (an aurora brightens fast and fades over a second or
+two), seeded whole by the first measurement so a listen never starts on an
+empty sky. Onsets flare it, a believed beat swells the folds, loudness speeds
+the drift, treble twinkles the stars, the centroid tints the upper fringe.
+**Sampling lesson:** near the horizon one layer step crosses more sky than a
+sheet is thick, which drew diagonal hatching whatever the dither; each sheet is
+now widened by the step it is sampled at, keeping its total light. About 2ms
+over the vectorscope at 1080p after trimming (sines for the rays, half-layer
+reflection, early stop) and a 1.4M-pixel march cap -- the heaviest visual
+here. **`visuals/march.rs`** is the offscreen-march-and-upscale plumbing,
+extracted on its third caller; Kaleidoscope moved onto it byte-identically
+(same PNG hashes at 4K, where the cap applies), and the confirmed raymarched
+solid keeps its own copy. Native 150/150, web 165/165. Not yet live-looked.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

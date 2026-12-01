@@ -40,9 +40,10 @@
 //! visual's own budget, which is lower because its distance field is several
 //! times the work.
 
-use crate::attachments::{background, shader_source, target_is_srgb, BACKGROUND};
+use crate::attachments::{background, shader_source, target_is_srgb};
 use crate::visual::{Gpu, Musical, Visual, VisualFrame};
 
+use super::march::{MarchTarget, MARCH_FORMAT};
 use super::palette::hue_for_centroid;
 use super::scale;
 
@@ -152,8 +153,6 @@ const GLOW_ONSET: f32 = 2.4;
 /// The raymarched solid measured 2.89 and 5.10 in the same run.
 const MAX_MARCH_PIXELS: f32 = 3_700_000.0;
 
-const MARCH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct SceneUniform {
@@ -171,13 +170,6 @@ struct SceneUniform {
     light: [f32; 4],
     /// `[corridor, cell, fog, beat swell]`.
     space: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct PresentUniform {
-    /// `[srgb_target, background r, g, b]`.
-    settings: [f32; 4],
 }
 
 /// The three summarised levels, each 0..1 over the display window.
@@ -269,49 +261,14 @@ fn beat_swell(musical: &Musical) -> f32 {
     musical.beat_confidence.clamp(0.0, 1.0) * swell
 }
 
-fn march_size(width: u32, height: u32) -> (u32, u32) {
-    let (width, height) = (width.max(1), height.max(1));
-    let pixels = width as f32 * height as f32;
-    if pixels <= MAX_MARCH_PIXELS {
-        return (width, height);
-    }
-    let scale = (MAX_MARCH_PIXELS / pixels).sqrt();
-    (
-        ((width as f32 * scale).round() as u32).max(1),
-        ((height as f32 * scale).round() as u32).max(1),
-    )
-}
-
-fn march_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
-    let (width, height) = march_size(width, height);
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("kaleidoscope-march"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: MARCH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor::default())
-}
-
 pub struct Kaleidoscope {
     march_pipeline: wgpu::RenderPipeline,
     upscale_pipeline: wgpu::RenderPipeline,
     scene_buffer: wgpu::Buffer,
-    present_buffer: wgpu::Buffer,
-    upscale_layout: wgpu::BindGroupLayout,
     march_bind_group: wgpu::BindGroup,
-    upscale_bind_group: wgpu::BindGroup,
-    march_view: wgpu::TextureView,
-    sampler: wgpu::Sampler,
+    /// The offscreen texture and the upscale's bindings, shared with the
+    /// aurora since 2026-12-03 (`super::march`).
+    target: MarchTarget,
     /// The followed levels, the onset envelope, and the two clocks: seconds of
     /// music played and distance flown. All of it stops with the feed.
     bands: Bands,
@@ -338,18 +295,13 @@ impl Kaleidoscope {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let present_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("kaleidoscope-present"),
-            size: std::mem::size_of::<PresentUniform>() as wgpu::BufferAddress,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("kaleidoscope-sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let target = MarchTarget::new(
+            device,
+            "kaleidoscope-march",
+            width,
+            height,
+            MAX_MARCH_PIXELS,
+        );
 
         let uniform_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
@@ -364,28 +316,6 @@ impl Kaleidoscope {
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kaleidoscope-march-layout"),
             entries: &[uniform_entry(0)],
-        });
-        let upscale_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("kaleidoscope-upscale-layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                uniform_entry(4),
-            ],
         });
         let march_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("kaleidoscope-march-bind-group"),
@@ -440,30 +370,17 @@ impl Kaleidoscope {
         );
         let upscale_pipeline = pipeline(
             "kaleidoscope-upscale-pipeline",
-            &upscale_layout,
+            target.layout(),
             "fs_upscale",
             format,
-        );
-
-        let march_view = march_view(device, width, height);
-        let upscale_bind_group = upscale_group(
-            device,
-            &upscale_layout,
-            &march_view,
-            &sampler,
-            &present_buffer,
         );
 
         Self {
             march_pipeline,
             upscale_pipeline,
             scene_buffer,
-            present_buffer,
-            upscale_layout,
             march_bind_group,
-            upscale_bind_group,
-            march_view,
-            sampler,
+            target,
             bands: Bands::default(),
             energy: 0.0,
             seconds: 0.0,
@@ -528,33 +445,6 @@ impl Kaleidoscope {
     }
 }
 
-fn upscale_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    marched: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-    present: &wgpu::Buffer,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("kaleidoscope-upscale-bind-group"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(marched),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: present.as_entire_binding(),
-            },
-        ],
-    })
-}
-
 impl Visual for Kaleidoscope {
     fn resize(&mut self, gpu: &Gpu, width: u32, height: u32) {
         if width == 0 || height == 0 || (width == self.width && height == self.height) {
@@ -562,14 +452,7 @@ impl Visual for Kaleidoscope {
         }
         self.width = width;
         self.height = height;
-        self.march_view = march_view(gpu.device, width, height);
-        self.upscale_bind_group = upscale_group(
-            gpu.device,
-            &self.upscale_layout,
-            &self.march_view,
-            &self.sampler,
-            &self.present_buffer,
-        );
+        self.target.resize(gpu.device, width, height);
     }
 
     fn draw(
@@ -593,14 +476,7 @@ impl Visual for Kaleidoscope {
             0,
             bytemuck::bytes_of(&self.uniform(&frame.musical, measured.is_some())),
         );
-        let [r, g, b] = BACKGROUND;
-        queue.write_buffer(
-            &self.present_buffer,
-            0,
-            bytemuck::bytes_of(&PresentUniform {
-                settings: [self.srgb, r as f32, g as f32, b as f32],
-            }),
-        );
+        self.target.write_present(queue, self.srgb);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("kaleidoscope-encoder"),
@@ -609,7 +485,7 @@ impl Visual for Kaleidoscope {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("kaleidoscope-march-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.march_view,
+                    view: self.target.view(),
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -644,7 +520,7 @@ impl Visual for Kaleidoscope {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.upscale_pipeline);
-            pass.set_bind_group(0, Some(&self.upscale_bind_group), &[]);
+            pass.set_bind_group(0, Some(self.target.bind_group()), &[]);
             pass.draw(0..3, 0..1);
         }
         encoder.finish()
@@ -667,6 +543,7 @@ fn normalise(v: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::visuals::march::march_size;
 
     fn frame_with<'a>(levels: &'a [f32], centres: &'a [f32]) -> VisualFrame<'a> {
         VisualFrame::new(&[], 2, 48_000, 1.0 / 60.0).with_spectrum(levels, centres)
@@ -770,8 +647,8 @@ mod tests {
 
     #[test]
     fn the_march_is_capped_by_area() {
-        assert_eq!(march_size(1920, 1080), (1920, 1080));
-        let (w, h) = march_size(3840, 2160);
+        assert_eq!(march_size(1920, 1080, MAX_MARCH_PIXELS), (1920, 1080));
+        let (w, h) = march_size(3840, 2160, MAX_MARCH_PIXELS);
         assert!((w * h) as f32 <= MAX_MARCH_PIXELS * 1.01);
         assert!(((w as f32 / h as f32) - 16.0 / 9.0).abs() < 0.01);
     }
