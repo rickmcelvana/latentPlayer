@@ -39,7 +39,7 @@ MilkDrop itself finds them.
 yet: on Windows, SmartScreen needs "More info" then "Run anyway"; on macOS, right-click the
 app and choose Open.
 
-**Web:** an installable web app (PWA) is located at `app.latentbeats.com/player/`. The browser
+**Web:** an installable web app (PWA) is located at [app.latentbeats.com/player](https://app.latentbeats.com/player/). The browser
 version needs a browser with WebGPU and runs entirely on your machine; your files are never
 uploaded. Two limits come from the browser rather than the app: a server track is downloaded
 whole before it plays, and a music server must allow cross-origin requests from the page.
