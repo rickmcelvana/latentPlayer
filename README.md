@@ -1,4 +1,4 @@
-# Latent Player
+# [Latent Player](https://app.latentbeats.com/player/)
 
 A free, open-source music player with studio-grade meters and real-time visualizers,
 including support for MilkDrop presets. It runs as a desktop app (Windows, macOS, Linux)
