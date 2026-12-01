@@ -982,6 +982,24 @@ code). `visual_look` prints each shot's brightness mean and spread, and
 `LOOK_ALL=1` spreads shots over the whole run -- that is how it was found
 headlessly. Native 138/138, web 151/151.
 
+**Moonlit ocean (2026-12-02)** is the second scene
+(`visuals/moonlit_ocean.rs`/`.wgsl`): open sea under a low moon, where the sea
+*is* the spectrum -- twelve wave trains from a 26m swell to 18cm chop, each
+one's height following one analyser band (bass the swell, treble the ripples)
+and each moving at deep-water speed (`omega = sqrt(g k)`). The moon's path is
+the sky reflected in those waves rather than a painted stripe, so the music
+roughening the surface breaks it up. Onsets throw foam on the crests, a
+believed beat lifts the swell and widens the halo, treble twinkles the stars and
+sharpens the glints, the centroid tints the horizon. Normals are the wave sum's
+analytic slope (no derivatives, so Tint-safe) with waves faded per pixel
+footprint to avoid shimmer. About 1ms over the vectorscope at 1080p. Native
+144/144, web 158/158. Two lessons from its first renders: thresholded **value
+noise shows its grid as blocks** (gradient noise with rotated octaves does
+not), and **`fract(sin(x) * 43758)` hashes break on the GPU** at large
+arguments -- correlated cells drew straight-edged facets in the clouds; the
+sine-free hash in `moonlit_ocean.wgsl` does not. `visual_look` gained
+`LOOK_CROP=x,y,w,h` for zooming into a detail. Not yet live-looked.
+
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a
 self-hosted server's CA in the OS store does nothing -- so the obvious advice

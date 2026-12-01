@@ -337,6 +337,10 @@ pub enum VisualKind {
     /// The gallery's first scene (2026-12-02): a road at night through a
     /// landscape made of the spectrum's history, under a sun that keeps the beat.
     NightDrive,
+    /// The gallery's second scene (2026-12-02): open sea at night whose waves
+    /// are the spectrum, swell to chop, under a moon whose path is their
+    /// reflection.
+    MoonlitOcean,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -354,6 +358,7 @@ impl VisualKind {
         VisualKind::RaymarchedSolid,
         VisualKind::Kaleidoscope,
         VisualKind::NightDrive,
+        VisualKind::MoonlitOcean,
         VisualKind::MilkDrop,
     ];
 
@@ -370,6 +375,7 @@ impl VisualKind {
             VisualKind::RaymarchedSolid => "raymarched-solid",
             VisualKind::Kaleidoscope => "kaleidoscope",
             VisualKind::NightDrive => "night-drive",
+            VisualKind::MoonlitOcean => "moonlit-ocean",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -384,6 +390,7 @@ impl VisualKind {
             VisualKind::RaymarchedSolid => "Raymarched solid",
             VisualKind::Kaleidoscope => "Kaleidoscope",
             VisualKind::NightDrive => "Night drive",
+            VisualKind::MoonlitOcean => "Moonlit ocean",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -413,6 +420,9 @@ impl VisualKind {
             }
             VisualKind::NightDrive => {
                 "A road at night through mountains made of the spectrum, under a sun that keeps the beat."
+            }
+            VisualKind::MoonlitOcean => {
+                "Open sea under a low moon: bass is the swell, treble the ripples, onsets throw foam."
             }
             // Says what it needs, because no preset ships with the app
             // (decision 57) -- so this entry is empty until someone points it
@@ -457,6 +467,9 @@ impl VisualKind {
                 Box::new(crate::visuals::Kaleidoscope::new(gpu, width, height))
             }
             VisualKind::NightDrive => Box::new(crate::visuals::NightDrive::new(gpu, width, height)),
+            VisualKind::MoonlitOcean => {
+                Box::new(crate::visuals::MoonlitOcean::new(gpu, width, height))
+            }
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))
             }

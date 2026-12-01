@@ -161,6 +161,24 @@ fn main() {
             let path = out.join(format!("{id}-{f:05}.png"));
             image::save_buffer(&path, &pixels, width, height, image::ColorType::Rgba8)
                 .expect("write png");
+            // `LOOK_CROP=x,y,w,h`: also save that region, four times larger,
+            // for a detail too small to judge in the whole frame.
+            if let Ok(crop) = std::env::var("LOOK_CROP") {
+                let v: Vec<u32> = crop.split(',').filter_map(|n| n.parse().ok()).collect();
+                if let [x, y, w, h] = v[..] {
+                    let full = image::RgbaImage::from_raw(width, height, pixels.clone())
+                        .expect("an image");
+                    let region = image::imageops::crop_imm(&full, x, y, w, h).to_image();
+                    let big = image::imageops::resize(
+                        &region,
+                        w * 4,
+                        h * 4,
+                        image::imageops::FilterType::Nearest,
+                    );
+                    big.save(out.join(format!("{id}-{f:05}-crop.png")))
+                        .expect("write crop");
+                }
+            }
             // Mean and spread of brightness, so a picture that has collapsed
             // into one flat colour shows up as a number, not only by eye.
             let luma: Vec<f32> = pixels
