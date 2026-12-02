@@ -1019,7 +1019,27 @@ reflection, early stop) and a 1.4M-pixel march cap -- the heaviest visual
 here. **`visuals/march.rs`** is the offscreen-march-and-upscale plumbing,
 extracted on its third caller; Kaleidoscope moved onto it byte-identically
 (same PNG hashes at 4K, where the cap applies), and the confirmed raymarched
-solid keeps its own copy. Native 150/150, web 165/165. Not yet live-looked.
+solid keeps its own copy. Native 150/150, web 165/165. **User-confirmed live
+(2026-12-03): "Aurora looks great."**
+
+**Rainy city window (2026-12-03)** is the fourth scene
+(`visuals/rainy_window.rs`/`.wgsl`), and the first drawn in the plane of the
+glass rather than in a world with a camera: a city at night, out of focus,
+through a window running with rain. The skyline is the spectrum -- thirty
+buildings, bass left, each lit floor by floor up to its band. Loudness drives
+the traffic (headlights one way, tail lights the other, reflected in the wet
+street), the upper half of the spectrum is how hard it rains (followed over
+seconds, so the weather changes rather than flickers), onsets flicker neon
+signs in the centroid's colour, and a believed beat makes the streetlamps
+breathe. Every drop is a wide-angle lens that shows the city sharp and upside
+down, with a dark edge and a highlight; running drops stick and slip and wipe a
+clear trail through the fog. **Defocus lesson:** a blurred window is a box
+*convolved* with a kernel -- a difference of two smoothsteps, not a product --
+so its light spreads instead of vanishing and neighbouring panes melt into one
+glow; the product form kept a hard grid at any blur. And runners that step a
+shared distance all pause at the same few heights, so each column has its own
+stride. About 1.7ms over the vectorscope at 1080p. Native 156/156, web
+172/172. Not yet live-looked.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

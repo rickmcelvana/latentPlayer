@@ -344,6 +344,9 @@ pub enum VisualKind {
     /// The gallery's third scene (2026-12-03): northern lights over a frozen
     /// lake, the curtains the spectrum laid across the sky.
     Aurora,
+    /// The gallery's fourth scene (2026-12-03): a city at night through a
+    /// rain-streaked window, its skyline the spectrum.
+    RainyWindow,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -363,6 +366,7 @@ impl VisualKind {
         VisualKind::NightDrive,
         VisualKind::MoonlitOcean,
         VisualKind::Aurora,
+        VisualKind::RainyWindow,
         VisualKind::MilkDrop,
     ];
 
@@ -381,6 +385,7 @@ impl VisualKind {
             VisualKind::NightDrive => "night-drive",
             VisualKind::MoonlitOcean => "moonlit-ocean",
             VisualKind::Aurora => "aurora",
+            VisualKind::RainyWindow => "rainy-window",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -397,6 +402,7 @@ impl VisualKind {
             VisualKind::NightDrive => "Night drive",
             VisualKind::MoonlitOcean => "Moonlit ocean",
             VisualKind::Aurora => "Aurora",
+            VisualKind::RainyWindow => "Rainy city window",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -432,6 +438,9 @@ impl VisualKind {
             }
             VisualKind::Aurora => {
                 "Northern lights over a frozen lake: the curtains are the spectrum, bass left, treble right."
+            }
+            VisualKind::RainyWindow => {
+                "A city at night through a rainy window: the skyline lights up with the spectrum, the treble brings the rain."
             }
             // Says what it needs, because no preset ships with the app
             // (decision 57) -- so this entry is empty until someone points it
@@ -480,6 +489,9 @@ impl VisualKind {
                 Box::new(crate::visuals::MoonlitOcean::new(gpu, width, height))
             }
             VisualKind::Aurora => Box::new(crate::visuals::Aurora::new(gpu, width, height)),
+            VisualKind::RainyWindow => {
+                Box::new(crate::visuals::RainyWindow::new(gpu, width, height))
+            }
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))
             }
