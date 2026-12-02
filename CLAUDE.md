@@ -1056,7 +1056,24 @@ the core, and the centroid colours the nebula (3D gradient noise sampled along a
 tunnel, its depth clamped at the centre where it would run to infinity) and the
 streaks' tails, the heads staying white-hot. The travel clock wraps on a whole
 number of star lifetimes, so no star jumps. About 0.5ms over the vectorscope at
-1080p, the cheapest scene. Native 162/162, web 179/179. Not yet live-looked.
+1080p, the cheapest scene. Native 162/162, web 179/179. **User-confirmed live
+(2026-12-03): "Starfield warp looks great!"**
+
+**Deep sea (2026-12-03)** is the sixth scene (`visuals/deep_sea.rs`/`.wgsl`):
+open water far below the surface, lit by what lives there. Twelve jellyfish are
+the spectrum, bass at the left and bigger, each glowing as bright as its band;
+their bells contract together on a believed beat and, with no beat to keep,
+each swims on a slow rhythm of its own (`pulse = swell + (1 - confidence) *
+own`), so a quiet passage is calm rather than frozen. Loudness is the current
+the marine snow drifts on (three parallax layers, a clock in seconds), an onset
+makes the plankton among it flash, the treble twinkles the anemones on the
+seafloor and shimmers the god rays, and the centroid is the bioluminescence's
+colour. Drawn in the plane of the screen like the rainy window. **Bounding-box
+lesson:** a glow evaluated only inside a per-object box must be measured by the
+*true* distance from the object, or the box itself shows -- the first render's
+halos filled rectangles under every jelly because the bell's distance ignored
+how far below it a pixel was. About 0.5ms over the vectorscope at 1080p. Native
+168/168, web 186/186. Not yet live-looked.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a

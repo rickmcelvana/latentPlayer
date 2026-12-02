@@ -350,6 +350,9 @@ pub enum VisualKind {
     /// The gallery's fifth scene (2026-12-03): a starfield flown through at
     /// warp, the spectrum wrapped round the view.
     StarfieldWarp,
+    /// The gallery's sixth scene (2026-12-03): the deep sea, its jellyfish
+    /// the spectrum.
+    DeepSea,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -371,6 +374,7 @@ impl VisualKind {
         VisualKind::Aurora,
         VisualKind::RainyWindow,
         VisualKind::StarfieldWarp,
+        VisualKind::DeepSea,
         VisualKind::MilkDrop,
     ];
 
@@ -391,6 +395,7 @@ impl VisualKind {
             VisualKind::Aurora => "aurora",
             VisualKind::RainyWindow => "rainy-window",
             VisualKind::StarfieldWarp => "starfield-warp",
+            VisualKind::DeepSea => "deep-sea",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -409,6 +414,7 @@ impl VisualKind {
             VisualKind::Aurora => "Aurora",
             VisualKind::RainyWindow => "Rainy city window",
             VisualKind::StarfieldWarp => "Starfield warp",
+            VisualKind::DeepSea => "Deep sea",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -444,6 +450,9 @@ impl VisualKind {
             }
             VisualKind::Aurora => {
                 "Northern lights over a frozen lake: the curtains are the spectrum, bass left, treble right."
+            }
+            VisualKind::DeepSea => {
+                "The deep sea: jellyfish glow with the spectrum and pulse on the beat, onsets light the plankton."
             }
             VisualKind::StarfieldWarp => {
                 "Stars at warp: bass lights the floor, treble the ceiling, loudness is the speed, onsets surge."
@@ -504,6 +513,7 @@ impl VisualKind {
             VisualKind::StarfieldWarp => {
                 Box::new(crate::visuals::StarfieldWarp::new(gpu, width, height))
             }
+            VisualKind::DeepSea => Box::new(crate::visuals::DeepSea::new(gpu, width, height)),
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))
             }

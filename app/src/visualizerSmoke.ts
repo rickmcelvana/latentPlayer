@@ -1456,7 +1456,8 @@ function readsMusical(id: string): boolean {
     id === "moonlit-ocean" ||
     id === "aurora" ||
     id === "rainy-window" ||
-    id === "starfield-warp"
+    id === "starfield-warp" ||
+    id === "deep-sea"
   );
 }
 

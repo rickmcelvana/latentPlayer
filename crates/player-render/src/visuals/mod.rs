@@ -9,6 +9,7 @@
 
 mod aurora;
 mod bars;
+mod deep_sea;
 mod history;
 mod kaleidoscope;
 mod march;
@@ -27,6 +28,7 @@ mod waterfall;
 
 pub use aurora::Aurora;
 pub use bars::SpectrumBars;
+pub use deep_sea::DeepSea;
 pub use kaleidoscope::Kaleidoscope;
 pub use milkdrop::MilkDropVisual;
 pub use moonlit_ocean::MoonlitOcean;
