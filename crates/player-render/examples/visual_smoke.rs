@@ -1117,7 +1117,8 @@ fn reads_musical(kind: VisualKind) -> bool {
         | VisualKind::NightDrive
         | VisualKind::MoonlitOcean
         | VisualKind::Aurora
-        | VisualKind::RainyWindow => true,
+        | VisualKind::RainyWindow
+        | VisualKind::StarfieldWarp => true,
         // MilkDrop presets are written against `bass`/`mid`/`treb`, which this
         // build summarises from the frame's own spectrum -- so the tempo and
         // onset figures reach nothing, and the host contract checks that they

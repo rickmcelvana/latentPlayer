@@ -347,6 +347,9 @@ pub enum VisualKind {
     /// The gallery's fourth scene (2026-12-03): a city at night through a
     /// rain-streaked window, its skyline the spectrum.
     RainyWindow,
+    /// The gallery's fifth scene (2026-12-03): a starfield flown through at
+    /// warp, the spectrum wrapped round the view.
+    StarfieldWarp,
     /// PLAN.md section 4's compatibility promise (Phase 3 M7): a MilkDrop
     /// `.milk` preset, interpreted. The one entry whose selection carries a
     /// second piece of state -- see [`Visual::set_preset`].
@@ -367,6 +370,7 @@ impl VisualKind {
         VisualKind::MoonlitOcean,
         VisualKind::Aurora,
         VisualKind::RainyWindow,
+        VisualKind::StarfieldWarp,
         VisualKind::MilkDrop,
     ];
 
@@ -386,6 +390,7 @@ impl VisualKind {
             VisualKind::MoonlitOcean => "moonlit-ocean",
             VisualKind::Aurora => "aurora",
             VisualKind::RainyWindow => "rainy-window",
+            VisualKind::StarfieldWarp => "starfield-warp",
             VisualKind::MilkDrop => "milkdrop",
         }
     }
@@ -403,6 +408,7 @@ impl VisualKind {
             VisualKind::MoonlitOcean => "Moonlit ocean",
             VisualKind::Aurora => "Aurora",
             VisualKind::RainyWindow => "Rainy city window",
+            VisualKind::StarfieldWarp => "Starfield warp",
             VisualKind::MilkDrop => "MilkDrop",
         }
     }
@@ -438,6 +444,9 @@ impl VisualKind {
             }
             VisualKind::Aurora => {
                 "Northern lights over a frozen lake: the curtains are the spectrum, bass left, treble right."
+            }
+            VisualKind::StarfieldWarp => {
+                "Stars at warp: bass lights the floor, treble the ceiling, loudness is the speed, onsets surge."
             }
             VisualKind::RainyWindow => {
                 "A city at night through a rainy window: the skyline lights up with the spectrum, the treble brings the rain."
@@ -491,6 +500,9 @@ impl VisualKind {
             VisualKind::Aurora => Box::new(crate::visuals::Aurora::new(gpu, width, height)),
             VisualKind::RainyWindow => {
                 Box::new(crate::visuals::RainyWindow::new(gpu, width, height))
+            }
+            VisualKind::StarfieldWarp => {
+                Box::new(crate::visuals::StarfieldWarp::new(gpu, width, height))
             }
             VisualKind::MilkDrop => {
                 Box::new(crate::visuals::MilkDropVisual::new(gpu, width, height))

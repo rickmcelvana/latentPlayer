@@ -1039,7 +1039,24 @@ so its light spreads instead of vanishing and neighbouring panes melt into one
 glow; the product form kept a hard grid at any blur. And runners that step a
 shared distance all pause at the same few heights, so each column has its own
 stride. About 1.7ms over the vectorscope at 1080p. Native 156/156, web
-172/172. Not yet live-looked.
+172/172. **User-confirmed live (2026-12-03): "It looks awesome."**
+
+**Starfield warp (2026-12-03)** is the fifth scene
+(`visuals/starfield.rs`/`.wgsl`): flying through stars at warp, past a nebula,
+toward a bright core. Drawn in polar coordinates round the vanishing point
+rather than as geometry -- four layers of angular lanes, one star per lane at a
+time falling along it on the travel clock, at radius `FOCAL * lateral / depth`,
+its streak running back to where it was `EXPOSURE` seconds ago, so streaks
+lengthen with speed as motion blur would. The spectrum wraps round the view
+(bass straight down, treble straight up, mirrored), and a star is as bright as
+its direction's band. Loudness is the speed; an onset is a surge the speed
+*eases* into (a quarter-second) rather than jumps to, since this is the second
+visual that flies; a believed beat swells the core and the stars, the bass burns
+the core, and the centroid colours the nebula (3D gradient noise sampled along a
+tunnel, its depth clamped at the centre where it would run to infinity) and the
+streaks' tails, the heads staying white-hot. The travel clock wraps on a whole
+number of star lifetimes, so no star jumps. About 0.5ms over the vectorscope at
+1080p, the cheapest scene. Native 162/162, web 179/179. Not yet live-looked.
 
 The certificate answer changed a finding into a fix: ureq defaults to
 webpki-roots, a bundle compiled into the binary, under which installing a
