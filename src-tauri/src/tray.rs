@@ -121,18 +121,33 @@ impl Tray {
             (Some(title), None) => title.to_string(),
             (None, _) => "Latent Player".to_string(),
         };
-        let mut shown = self.shown.lock().unwrap();
-        if shown.0 != tooltip {
+        let changed = {
+            let mut shown = self.shown.lock().unwrap();
+            let changed = shown.0 != tooltip;
+            shown.0.clone_from(&tooltip);
+            changed
+        };
+        // Never under the lock. Tauri runs a tray or menu change on the main
+        // thread and *waits* for it, so a thread holding `shown` here while the
+        // main thread waits on `shown` in `set_playing` is a deadlock -- the
+        // window froze at the start of a track, when the tooltip (from the
+        // now-playing worker) and the label (from the main thread) change at
+        // the same moment, while the audio, on its own thread, played on.
+        if changed {
             let _ = self.icon.set_tooltip(Some(&tooltip));
-            shown.0 = tooltip;
         }
     }
 
     pub fn set_playing(&self, playing: bool) {
-        let mut shown = self.shown.lock().unwrap();
-        if shown.1 != playing || shown.0.is_empty() {
-            let _ = self.toggle.set_text(if playing { "Pause" } else { "Play" });
+        let changed = {
+            let mut shown = self.shown.lock().unwrap();
+            let changed = shown.1 != playing || shown.0.is_empty();
             shown.1 = playing;
+            changed
+        };
+        // Not under the lock, for the reason in `set_track`.
+        if changed {
+            let _ = self.toggle.set_text(if playing { "Pause" } else { "Play" });
         }
     }
 }

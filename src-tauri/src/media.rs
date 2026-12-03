@@ -11,7 +11,9 @@
 //! `media_playback`.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -102,26 +104,108 @@ pub struct NowPlaying {
     pub cover: Option<CoverRef>,
 }
 
-/// The managed session. `None` where the OS refused one; the player then simply has no
-/// OS integration, which is not a reason to fail to start.
+/// The managed session. No `updates` where the OS refused one; the player then simply
+/// has no OS integration, which is not a reason to fail to start.
+///
+/// The controls themselves live on a thread of their own and are reached only through
+/// `updates`, so no caller ever waits for them. That is the point: a souvlaki call can
+/// wait on the main thread (opening a cover file, the SMTC's own updates), and when the
+/// controls sat behind a mutex the main thread took for every playback push, a worker
+/// holding that mutex through such a call and the main thread waiting on it froze the
+/// app with the audio still playing.
 #[derive(Default)]
 pub struct MediaSession {
-    controls: Mutex<Option<MediaControls>>,
+    updates: Option<Mutex<Sender<Update>>>,
+    /// Bumped by every now-playing call, so a slow one (a server cover is fetched
+    /// first) that finishes after a newer one is dropped instead of showing the wrong
+    /// track.
+    generation: Arc<AtomicU64>,
     /// The cover file currently shown, so a server cover written for one track can be
     /// removed when the next one replaces it.
     server_cover: Mutex<Option<PathBuf>>,
 }
 
+/// What the session's thread is asked to show.
+enum Update {
+    Metadata {
+        generation: u64,
+        title: String,
+        artist: String,
+        album: String,
+        cover_url: Option<String>,
+        duration: Option<Duration>,
+    },
+    Stopped {
+        generation: u64,
+    },
+    Playback(MediaPlayback),
+}
+
+impl MediaSession {
+    fn send(&self, update: Update) {
+        if let Some(updates) = &self.updates {
+            // A failed send means the session's thread is gone, i.e. the app is closing.
+            let _ = updates.lock().unwrap().send(update);
+        }
+    }
+}
+
 /// Creates the session and starts forwarding the OS's requests to the frontend.
-/// Called once, from `setup`, on the main thread.
+/// Called once, from `setup`, on the main thread -- the controls are created there,
+/// against the main window, and then handed to the session's own thread.
 pub fn start(app: &AppHandle) -> MediaSession {
-    match create(app) {
-        Ok(controls) => MediaSession {
-            controls: Mutex::new(Some(controls)),
+    let controls = match create(app) {
+        Ok(controls) => controls,
+        Err(e) => {
+            eprintln!("no OS media session: {e}");
+            return MediaSession::default();
+        }
+    };
+    let (sender, receiver) = channel::<Update>();
+    let generation = Arc::new(AtomicU64::new(0));
+    let latest = Arc::clone(&generation);
+    let spawned = std::thread::Builder::new()
+        .name("media-session".into())
+        .spawn(move || {
+            let mut controls = controls;
+            for update in receiver {
+                let current = latest.load(Ordering::Acquire);
+                let result = match update {
+                    Update::Metadata { generation, .. } | Update::Stopped { generation }
+                        if generation != current =>
+                    {
+                        continue
+                    }
+                    Update::Metadata {
+                        title,
+                        artist,
+                        album,
+                        cover_url,
+                        duration,
+                        ..
+                    } => controls.set_metadata(MediaMetadata {
+                        title: Some(&title),
+                        artist: Some(&artist),
+                        album: Some(&album),
+                        cover_url: cover_url.as_deref(),
+                        duration,
+                    }),
+                    Update::Stopped { .. } => controls.set_playback(MediaPlayback::Stopped),
+                    Update::Playback(playback) => controls.set_playback(playback),
+                };
+                if let Err(e) = result {
+                    eprintln!("OS media session: {e:?}");
+                }
+            }
+        });
+    match spawned {
+        Ok(_) => MediaSession {
+            updates: Some(Mutex::new(sender)),
+            generation,
             server_cover: Mutex::new(None),
         },
         Err(e) => {
-            eprintln!("no OS media session: {e}");
+            eprintln!("no OS media session thread: {e}");
             MediaSession::default()
         }
     }
@@ -164,12 +248,17 @@ fn create(app: &AppHandle) -> Result<MediaControls, String> {
 /// server cover waits on the network.
 #[tauri::command]
 pub async fn media_now_playing(app: AppHandle, track: Option<NowPlaying>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || now_playing(&app, track))
+    let generation = app
+        .state::<MediaSession>()
+        .generation
+        .fetch_add(1, Ordering::AcqRel)
+        + 1;
+    tauri::async_runtime::spawn_blocking(move || now_playing(&app, track, generation))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
-fn now_playing(app: &AppHandle, track: Option<NowPlaying>) -> Result<(), String> {
+fn now_playing(app: &AppHandle, track: Option<NowPlaying>, generation: u64) {
     // The tray's tooltip names the same track (Phase 4 M5 decision 34).
     if let Some(tray) = app.try_state::<crate::tray::Tray>() {
         tray.set_track(
@@ -179,28 +268,29 @@ fn now_playing(app: &AppHandle, track: Option<NowPlaying>) -> Result<(), String>
     }
     let session = app.state::<MediaSession>();
     let Some(track) = track else {
-        return with_controls(&session, |c| c.set_playback(MediaPlayback::Stopped));
+        session.send(Update::Stopped { generation });
+        return;
     };
 
     let cover = track
         .cover
         .as_ref()
         .and_then(|cover| cover_file(app, &session, cover));
-    let cover_url = cover.as_deref().map(file_url);
-    let metadata = MediaMetadata {
-        title: Some(&track.title),
-        // Always `Some`: souvlaki leaves a field alone when given `None`, so a track
+    session.send(Update::Metadata {
+        generation,
+        title: track.title,
+        // Always set: souvlaki leaves a field alone when given `None`, so a track
         // without an artist would otherwise show the previous track's.
-        artist: Some(track.artist.as_deref().unwrap_or("")),
-        album: Some(track.album.as_deref().unwrap_or("")),
-        cover_url: cover_url.as_deref(),
+        artist: track.artist.unwrap_or_default(),
+        album: track.album.unwrap_or_default(),
+        cover_url: cover.as_deref().map(file_url),
         duration: duration(track.duration),
-    };
-    with_controls(&session, |c| c.set_metadata(metadata))
+    });
 }
 
 /// Tells the OS whether the player is playing and where it is. Pushed on every change
-/// of state and once a second while playing (decision 5).
+/// of state and once a second while playing (decision 5). Runs on the main thread and
+/// waits for nothing: the change is handed to the session's thread.
 #[tauri::command]
 pub fn media_playback(app: AppHandle, playing: bool, position: f64) -> Result<(), String> {
     if let Some(tray) = app.try_state::<crate::tray::Tray>() {
@@ -212,17 +302,8 @@ pub fn media_playback(app: AppHandle, playing: bool, position: f64) -> Result<()
     } else {
         MediaPlayback::Paused { progress }
     };
-    with_controls(&app.state::<MediaSession>(), |c| c.set_playback(playback))
-}
-
-fn with_controls(
-    session: &MediaSession,
-    f: impl FnOnce(&mut MediaControls) -> Result<(), souvlaki::Error>,
-) -> Result<(), String> {
-    match session.controls.lock().unwrap().as_mut() {
-        Some(controls) => f(controls).map_err(|e| format!("{e:?}")),
-        None => Ok(()),
-    }
+    app.state::<MediaSession>().send(Update::Playback(playback));
+    Ok(())
 }
 
 fn duration(seconds: f64) -> Option<Duration> {
