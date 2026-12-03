@@ -18,8 +18,10 @@ family, alongside [Latent Mixer](https://latentbeats.com/mixing/) and
   beat and onset detection. The meters sit after the EQ, so they measure what you are
   actually played.
 - **Draws it.** A 3D vectorscope, spectrum bars, a spectrogram waterfall, an oscilloscope
-  tunnel, a particle field and a raymarched solid, all on the GPU (WebGPU in the browser,
-  wgpu natively), all fullscreen-capable.
+  tunnel, a particle field, a raymarched solid and a kaleidoscope, plus six scenes the
+  music plays out in: a night drive, a moonlit ocean, an aurora over a frozen lake, a
+  rainy city window, a starfield at warp and the deep sea. All on the GPU (WebGPU in the
+  browser, wgpu natively), all fullscreen-capable.
 - **Runs MilkDrop presets.** Point it at a folder of `.milk` files and it plays them,
   including their custom waves and shapes, their HLSL shaders (translated to WGSL), and the
   texture and sprite images that sit beside them.
