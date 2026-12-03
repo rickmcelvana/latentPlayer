@@ -76,6 +76,21 @@ function formatDb(db: number): string {
 function App() {
   const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
   const [current, setCurrent] = useState<number | null>(null);
+  // The queue scrolls inside its card, so the playing row is kept in view as
+  // the queue advances -- by moving the list alone, never the page.
+  const queueList = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const list = queueList.current;
+    if (!list || current === null) return;
+    const row = list.children[current] as HTMLElement | undefined;
+    if (!row) return;
+    const top = row.offsetTop;
+    if (top < list.scrollTop) {
+      list.scrollTop = top;
+    } else if (top + row.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = top + row.offsetHeight - list.clientHeight;
+    }
+  }, [current, tracks.length]);
   const [state, setState] = useState<TransportState>(EMPTY);
   // Whether a load has finished. The row highlights the moment it's clicked,
   // which is well before the engine has the track open, and queuing the
@@ -704,6 +719,11 @@ function App() {
           <section className="card queue">
             <div className="card-head">
               <h2>Queue</h2>
+              {tracks.length > 0 && (
+                <span className="library-count">
+                  {tracks.length} track{tracks.length === 1 ? "" : "s"}
+                </span>
+              )}
               {tauri ? (
                 <button type="button" className="btn-sm" onClick={handleOpenNative}>
                   Add files&hellip;
@@ -716,7 +736,7 @@ function App() {
               )}
             </div>
             {tracks.length > 0 ? (
-              <ol className="playlist">
+              <ol className="playlist" ref={queueList}>
                 {tracks.map((track, index) => (
                   <li key={track.id} className={index === current ? "playing" : undefined}>
                     <button type="button" className="row" onClick={() => void play(index, tracks)}>

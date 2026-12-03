@@ -355,11 +355,17 @@ input[type="range"] {
   margin: 0;
   padding: 0;
   width: 100%;
+  /* The offset parent of its rows, so a row's offsetTop is its place in the
+     scrolled list (App.tsx keeps the playing row in view). */
+  position: relative;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 8px;
-  overflow: hidden;
+  /* Contained like the library's rows: a queue of hundreds scrolls inside its
+     card instead of pushing the library down the page. */
+  max-height: 320px;
+  overflow-y: auto;
 
   li {
     display: flex;
